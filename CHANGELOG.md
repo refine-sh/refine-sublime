@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 - 2026-11-28
+
+- Document installation with Package Control, and keep the manual clone steps.
+- Leave tests and other development files out of the installed package.
+
 ## 0.2.0 — 2026-11-22
 
 - Draw Refine's Wavy Underline highlight style as a squiggly underline when the

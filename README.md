@@ -6,7 +6,7 @@
     </picture>
   </a>
   <h1>Refine for Sublime Text</h1>
-  <p><strong>A local-first AI grammar checker and writing assistant for Sublime Text, powered by <a href="https://refine.sh?utm_source=refine-sublime&utm_medium=referral&utm_campaign=dev_plugin_readme">Refine</a>.</strong></p>
+  <p><strong>Grammar and phrasing checks in Sublime Text, powered by <a href="https://refine.sh?utm_source=refine-sublime&utm_medium=referral&utm_campaign=dev_plugin_readme">Refine</a>, an offline AI writing assistant for Mac.</strong></p>
   <p>
     <a href="https://www.sublimetext.com/"><img src="https://img.shields.io/badge/Sublime_Text-4-FF9800?logo=sublimetext&logoColor=white" alt="Sublime Text 4"></a>
     <img src="https://img.shields.io/badge/platform-macOS-111111?logo=apple" alt="macOS">
@@ -15,7 +15,8 @@
 </div>
 
 Check grammar, spelling, and phrasing in Sublime Text with Refine. Download a
-local model to check your writing offline, without leaving your editor.
+local model to check your writing offline, without leaving your editor. With a
+local model, text stays on the Mac.
 
 Features:
 
@@ -30,14 +31,11 @@ Features:
 - Sublime Text 4 on macOS, build 4107 or newer
 - [Refine for Mac](https://refine.sh?utm_source=refine-sublime&utm_medium=referral&utm_campaign=dev_plugin_readme), running and configured with Integration Protocol 1.0 support
 
-This plugin is a development version. Use a Refine build that recognizes the
-Sublime Text plugin so Refine can hand writing checks over to it.
-
 The plugin uses Sublime's bundled Python. You do not need to install Python,
 Node.js, or additional packages to use it.
 
-Basic grammar checks are free. Every feature has a 7-day free trial, with no
-account needed. A one-time license is $38 for 1 Mac or $68 for 3 Macs.
+Basic grammar checks are free. Every feature can be tried free for 7 days with
+no account. A one-time license unlocks full features.
 
 ## Quick start
 
@@ -48,6 +46,19 @@ open it, and complete setup.
 
 ### 2. Install the plugin
 
+Use Package Control, or clone the repository by hand. Pick one install method.
+
+#### Package Control
+
+1. Install [Package Control](https://packagecontrol.io/installation) if it is not already installed.
+2. Open the Command Palette and run **Package Control: Install Package**.
+3. Search for **Refine** and install it.
+4. Restart Sublime Text.
+
+Package Control lists this package as **Refine** after it joins the default channel. It updates the plugin when a new release tag is published.
+
+#### Manual install
+
 Clone the plugin into Sublime's Packages folder:
 
 ```sh
@@ -55,9 +66,9 @@ git clone https://github.com/refine-sh/refine-sublime.git \
   "$HOME/Library/Application Support/Sublime Text/Packages/Refine"
 ```
 
-Restart Sublime after installing.
+Restart Sublime Text after installing.
 
-To update, run `git pull` in the `Refine` folder and restart Sublime.
+To update a manual install, run `git pull` in the `Refine` folder and restart Sublime Text.
 
 ### 3. Start writing
 
@@ -92,6 +103,12 @@ With a suggestion card open, the configured **Dismiss** shortcut dismisses that
 suggestion. Without a card, it deactivates the suggestion at the caret but keeps
 it available for review. Move the caret to activate a suggestion again.
 Outside an active suggestion, keys retain their normal editor behavior.
+
+The shipped keymap runs the Apply and Dismiss shortcuts configured in Refine.
+It runs them only for the active suggestion. To turn Refine off for a document
+or project, set `"refine_enabled": false` in its settings, then switch away
+from and back to that document. While Refine is off, those keys keep their
+normal commands. To remove the keymap and the context menu, disable the package.
 
 With a compatible Refine version and Input Monitoring permission, you can also
 use **Left/Right Shift, Option, and Control** on their own. These shortcuts act
@@ -160,7 +177,8 @@ settings, then switch away from and back to that document.
 The plugin sends the full active Markdown or plain-text document, including
 unsaved text, to the Refine app on your Mac. Checking a selection still sends
 the full document; the selection controls what Refine checks.
-With a downloaded local model, writing checks stay on your Mac and work offline.
+With a local model, text stays on the Mac. Writing checks work offline once the
+model is downloaded.
 If you configure a hosted provider, Refine may send your writing to that provider.
 
 The connection uses a local Unix-domain socket and an authentication token that
@@ -228,9 +246,9 @@ has been removed.
 For bugs and feature requests, [open an issue](https://github.com/refine-sh/refine-sublime/issues).
 For help with Refine for Mac, email [support@refine.sh](mailto:support@refine.sh).
 
-- [Contributing](CONTRIBUTING.md): development, tests, packaging, and manual checks
+- [Contributing](https://github.com/refine-sh/refine-sublime/blob/main/CONTRIBUTING.md): development, tests, packaging, and manual checks
 - [Changelog](CHANGELOG.md): user-visible changes
-- [Protocol specification](vendor/protocol/spec/protocol.md): the local integration contract
+- [Protocol specification](https://github.com/refine-sh/refine-sublime/blob/main/vendor/protocol/spec/protocol.md): the local integration contract
 
 ## License
 

@@ -1,0 +1,17 @@
+# Package Control builds the install archive with git archive.
+# export-ignore drops files that have no function in the installed package.
+
+.gitignore export-ignore
+.gitattributes export-ignore
+.python-version export-ignore
+CONTRIBUTING.md export-ignore
+
+tests/ export-ignore
+scripts/ export-ignore
+
+vendor/protocol/vectors/ export-ignore
+vendor/protocol/runner/ export-ignore
+vendor/protocol/spec/ export-ignore
+vendor/protocol/registry/ export-ignore
+vendor/protocol/provenance.json export-ignore
+vendor/protocol/upstream-manifest.json export-ignore

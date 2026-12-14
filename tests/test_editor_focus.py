@@ -50,6 +50,167 @@ class EditorFocusTests(unittest.TestCase):
         self.session.event({'type': 'presentationContentReplaced', 'grantId': grant,
                             'checkId': check, 'content': self.fixture.content})
 
+    def test_accepts_matching_revision_without_cause_but_not_a_wrong_cause(self):
+        revision = self.commands[-1]['snapshot']['revision']
+        event = {'type': 'documentAccepted', 'revision': revision}
+        self.session.event(event, 'other')
+        self.session.event(dict(event, revision='other'))
+        self.assertEqual([c['type'] for c in self.commands], ['openDocument'])
+        self.session.event(event)
+        self.assertEqual(self.commands[-1].get('phase'), 'claim')
+
+    def test_missing_document_without_cause_reopens_only_the_pending_replacement(self):
+        self.session.receive('disconnected', 'offline')
+        self.connect()
+        event = {'type': 'resyncRequired', 'reason': 'documentNotOpen'}
+        self.session.event(event, 'other')
+        self.assertEqual([c['type'] for c in self.commands], ['replaceDocument'])
+        self.session.event(event)
+        self.assertEqual([c['type'] for c in self.commands], ['replaceDocument', 'openDocument'])
+        self.accept()
+
+    def test_visible_output_panel_allows_editor_focus_until_a_widget_takes_it(self):
+        self.view.active_panel = lambda: 'output.exec'
+        self.accept()
+        self.grant()
+        self.present()
+        self.assertTrue(self.view.regions)
+        self.session.set_focus(False)
+        self.assertTrue(self.transport.paused)
+        self.assertFalse(self.view.regions)
+
+    def test_request_interruption_retires_its_check_even_without_a_check_id(self):
+        self.accept()
+        self.grant()
+        self.session.check()
+        request = self.transport.command_ids[-1]
+        self.session.event({'type': 'presentationContentReplaced', 'grantId': 'grant',
+                            'checkId': 'manual', 'content': dict(self.fixture.content, status='checking')}, request)
+        self.focus('interrupted', requestId=request)
+        self.assertIn('interrupted', self.session.status)
+        self.present(check='manual')
+        self.assertFalse(self.view.regions)
+        self.present(check='fresh')
+        self.session.check()
+        self.focus('interrupted', requestId=self.transport.command_ids[-1])
+        self.assertTrue(self.view.regions)
+
+    def test_refreshed_popup_accepts_only_its_own_actions(self):
+        self.accept()
+        self.grant()
+        self.present()
+        self.session.show()
+        stale = self.view.popup_options['on_navigate']
+        hide = self.view.popup_options['on_hide']
+        self.present(check='new')
+        hide()
+        stale('apply')
+        refreshed = self.view.popup_options['on_navigate']
+        self.fixture.content['suggestions'][0]['diff'][0]['text'] = 'changed'
+        self.present(check='new')
+        refreshed('apply')
+        self.assertFalse(any(c['type'] == 'performAction' for c in self.commands))
+        self.view.popup_options['on_navigate']('apply')
+        self.assertEqual(self.commands[-1].get('kind'), 'apply')
+
+    def open_palette(self, overlay='command_palette'):
+        self.session.receive('disconnected', 'offline')
+        self.connect()
+        self.accept()
+        self.grant()
+        self.present()
+        self.session.modifier_input_command('show_overlay', overlay)
+        self.assertTrue(self.transport.paused)
+        self.assertFalse(self.view.regions)
+
+    def refocus(self):
+        self.connect()
+        self.accept()
+        self.grant('refocused')
+        self.assertFalse(any(c['type'] in ('performAction', 'requestCheck') for c in self.commands))
+        self.present('refocused', 'resumed')
+
+    def test_palette_actions_wait_for_fresh_content_and_send_only_once(self):
+        for kind in ('apply', 'dismiss', 'explain', 'report'):
+            with self.subTest(kind=kind):
+                self.open_palette()
+                self.session.receive('disconnected', 'offline')
+                self.session.modifier_input_command('hide_overlay')
+                self.session.action(kind)
+                self.refocus()
+                self.present('refocused', 'resumed')
+                actions = [c for c in self.commands if c['type'] == 'performAction']
+                self.assertEqual([(c['kind'], c['grantId']) for c in actions], [(kind, 'refocused')])
+                self.session.receive('disconnected', 'offline')
+                self.refocus()
+                self.assertFalse(any(c['type'] == 'performAction' for c in self.commands))
+
+    def test_palette_show_and_navigation_survive_widget_and_late_disconnect(self):
+        suggestions = self.fixture.content['suggestions']
+        suggestions.append(dict(suggestions[0], id='later', activationRange={'location': 10, 'length': 4}))
+        for command, point in ((self.session.show, 6), (self.session.navigate, 9),
+                               (lambda: self.session.navigate(False), 2)):
+            with self.subTest(point=point):
+                self.view.selection = Selection([Region(6)])
+                self.open_palette()
+                self.session.set_focus(False)
+                command()
+                self.assertFalse(self.view.popup)
+                self.session.modifier_input_command('hide_overlay')
+                self.session.set_focus(True)
+                self.session.receive('disconnected', 'offline')
+                self.refocus()
+                self.assertTrue(self.view.popup)
+                self.assertEqual(self.view.sel()[0].b, point)
+
+    def test_palette_apply_drops_changed_targets_and_later_visits(self):
+        for change in ('caret', 'diff', 'blur', 'expiry', 'edit'):
+            with self.subTest(change=change):
+                self.open_palette()
+                self.session.receive('disconnected', 'offline')
+                self.session.modifier_input_command('hide_overlay')
+                self.session.action('apply')
+                if change == 'caret':
+                    self.view.selection = Selection([Region(7)])
+                    self.session.selection_modified()
+                elif change == 'diff':
+                    self.fixture.content['suggestions'][0]['diff'][0]['text'] = 'changed'
+                elif change == 'blur':
+                    self.session.set_focus(False)
+                    self.session.set_focus(True)
+                elif change == 'edit':
+                    self.view.text += '!'
+                    self.view.count += 1
+                    self.session.modified()
+                    self.fixture.content['documentRevision'] = self.session.document.snapshot['revision']
+                else:
+                    for callback in list(sublime.scheduled):
+                        callback()
+                self.refocus()
+                self.assertFalse(any(c['type'] == 'performAction' for c in self.commands))
+
+    def test_palette_apply_cannot_migrate_to_a_clone(self):
+        self.open_palette()
+        self.session.action('apply')
+        self.session.receive('disconnected', 'offline')
+        self.session.modifier_input_command('hide_overlay')
+        clone = test_editor.View()
+        clone.id = lambda: 2
+        clone.active_panel = lambda: None
+        self.window.return_value = clone
+        self.session.attach_view(clone)
+        self.session.set_focus(True)
+        self.refocus()
+        self.assertFalse(any(c['type'] == 'performAction' for c in self.commands))
+
+    def test_other_overlays_cannot_defer_an_apply(self):
+        self.open_palette('goto')
+        self.session.receive('disconnected', 'offline')
+        self.session.modifier_input_command('hide_overlay')
+        self.session.action('apply')
+        self.refocus()
+        self.assertFalse(any(c['type'] == 'performAction' for c in self.commands))
+
     def test_reserves_exact_selection_once_and_stops_replay_after_transport_handoff(self):
         self.view.selection = Selection([Region(0, 1)])
         self.session.check()
@@ -287,6 +448,22 @@ class EditorFocusTests(unittest.TestCase):
 
 
 class FocusWireTests(unittest.TestCase):
+    def test_presentation_grant_must_match_focus_negotiation(self):
+        from refine.validation import ConformanceError
+        path = Path(__file__).resolve().parents[1] / 'vendor/protocol/vectors/state/golden-writing-session.json'
+        event = json.loads(path.read_text())['messages']['presentation']['event']
+        for negotiated in (False, True):
+            for granted in (False, True):
+                with self.subTest(negotiated=negotiated, granted=granted):
+                    presentation = dict(event, grantId='grant') if granted else event
+                    connection = test_modifier_protocol.ModifierProtocolTests().connection(False, presentation)
+                    connection.capabilities = {FOCUS} if negotiated else set()
+                    if negotiated == granted:
+                        self.assertEqual(connection.receive()['event'], presentation)
+                    else:
+                        with self.assertRaises(ConformanceError):
+                            connection.receive()
+
     def test_pinned_focus_vectors_through_connection(self):
         from refine.validation import ConformanceError
         path = Path(__file__).resolve().parents[1] / 'vendor/protocol/vectors/editor-focus/messages.json'

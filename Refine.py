@@ -93,11 +93,11 @@ class RefineEvents(sublime_plugin.EventListener):
 
     def on_window_command(self, window, command_name, args):
         if _session and _session.view.window() == window:
-            _session.modifier_input_command(command_name)
+            _session.modifier_input_command(command_name, (args or {}).get('overlay'))
 
     def on_text_command(self, view, command_name, args):
         if _session and view.id() == _session.view.id():
-            _session.modifier_input_command(command_name)
+            _session.modifier_input_command(command_name, (args or {}).get('overlay'))
 
     def on_post_text_command(self, view, command_name, args):
         if (_session and view.id() == _session.view.id()

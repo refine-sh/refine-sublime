@@ -1,5 +1,6 @@
 """Editor-owned state. Every method runs on Sublime's main thread."""
 import sublime
+from copy import deepcopy
 from dataclasses import dataclass
 from html import escape
 from typing import Optional
@@ -49,6 +50,14 @@ class ManualCheck:
     check_id: Optional[str] = None
 
 
+@dataclass
+class Palette:
+    revision: str
+    selection: tuple
+    targets: dict
+    command: Optional[str] = None
+
+
 def is_widget(view):
     return bool(view.settings().get('is_widget') or getattr(view, 'element', lambda: None)())
 
@@ -82,6 +91,8 @@ class Session:
         self.modifier_input_blocks = set()
         self.modifier_bridge = ModifierBridge(self)
         self.open_suggestion = None
+        self.popup_owner = None
+        self.palette = None
         self.explanation = ''
         self.explanation_attribution = None
         self.feedback = {}
@@ -114,6 +125,7 @@ class Session:
         text = self.view.substr(sublime.Region(0, self.view.size()))
         changed = self.document.observe(text, syntax, self.view.change_count(), force)
         if changed:
+            self.palette = None
             self.retired_checks.clear()
             self.retired_requests.clear()
             self.check_id = None
@@ -130,8 +142,9 @@ class Session:
         if self.closed or not self.has_focus or not self.view.is_valid() or not syntax_for(self.view):
             return False
         window = self.view.window()
+        panel = window.active_panel() if window else None
         return bool(window and window == sublime.active_window() and window.active_view() == self.view
-                    and not window.active_panel() and 'overlay' not in self.modifier_input_blocks
+                    and (not panel or panel.startswith('output.')) and 'overlay' not in self.modifier_input_blocks
                     and not self.view.is_auto_complete_visible()
                     and (not self.view.is_popup_visible() or self.open_suggestion))
 
@@ -143,6 +156,8 @@ class Session:
     def set_focus(self, focused):
         if not focused:
             self.editor_visit = object()
+            if 'overlay' not in self.modifier_input_blocks:
+                self.palette = None
         self.has_focus = focused
         self.input_epoch += 1
         self.modifier_bridge.invalidate()
@@ -161,6 +176,8 @@ class Session:
         if not self.requires_focus or self.closed:
             return
         if not self.editor_focused():
+            if not self.idle and 'overlay' not in self.modifier_input_blocks:
+                self.palette = None
             if self.visit or self.pending_check or self.content:
                 self.release()
             if not self.applying and not self.awaiting_receipts and not self.idle:
@@ -171,6 +188,8 @@ class Session:
         elif self.idle:
             self.idle = False
             self.transport.resume()
+            if self.palette and not self.palette.command:
+                self.expire_palette()
         elif self.connected and not self.visit and not self.waiting and not self.applying:
             self.sync()
 
@@ -183,11 +202,11 @@ class Session:
         if self.applying or self.awaiting_receipts:
             self.pause_display()
 
-    def pause_display(self):
+    def pause_display(self, status='Refine: paused — focus the document editor to check writing'):
         self.clear_presentation()
         self.actions.clear()
         self.check_id = None
-        self.status = 'Refine: paused — focus the document editor to check writing'
+        self.status = status
         self.view.set_status('refine', self.status)
 
     def cancel_check(self):
@@ -215,6 +234,7 @@ class Session:
             if isinstance(visit, Grant) and event.get('grantId', visit.grant_id) != visit.grant_id:
                 return
             if phase == 'revoked':
+                self.palette = None
                 self.visit = Claim(visit.visit_id, self.sent_revision)
                 if pending and (pending.submitted or pending.reservation):
                     self.pending_check = None
@@ -223,6 +243,8 @@ class Session:
             request_id, check_id = event.get('requestId'), event.get('checkId')
             if request_id:
                 self.retired_requests.add(request_id)
+                if pending and request_id == pending.submitted and not check_id:
+                    check_id = pending.check_id
             if check_id:
                 self.retired_checks.add(check_id)
             matches = pending and ((request_id and request_id in (pending.submitted, pending.reservation))
@@ -230,7 +252,7 @@ class Session:
             if matches:
                 self.pending_check = None
             if check_id and check_id == self.check_id:
-                self.pause_display()
+                self.pause_display('Refine: check interrupted')
             elif matches:
                 if self.content:
                     self.render()
@@ -282,6 +304,7 @@ class Session:
         self.actions = {key: value for key, value in self.actions.items() if value[0] == 'apply'}
 
     def close(self):
+        self.palette = None
         if self.requires_focus and self.visit:
             self.release()
         self.closed = True
@@ -292,6 +315,7 @@ class Session:
 
     def attach_view(self, view):
         if self.view.id() != view.id():
+            self.palette = None
             if self.requires_focus:
                 self.set_focus(False)
             for key in REGION_KEYS:
@@ -401,6 +425,8 @@ class Session:
         self.send({'type': 'updateAttention', 'revision': self.document.snapshot['revision'], 'attention': attention})
 
     def selection_modified(self):
+        if self.palette and self.palette.selection != self.selection_signature():
+            self.palette = None
         if self.requires_focus and self.pending_check and not self.pending_check.submitted and not self.selection_matches():
             self.cancel_check()
         self.input_epoch += 1
@@ -414,6 +440,7 @@ class Session:
         sublime.set_timeout(lambda: self.attention() if not self.closed and serial == self.attention_serial else None, 100)
 
     def check(self):
+        self.palette = None
         if self.requires_focus and not self.editor_focused():
             self.reconcile_focus()
             return
@@ -436,8 +463,11 @@ class Session:
             return
         try:
             if kind == 'connected':
+                capabilities = payload.get('capabilities', [])
+                if self.requires_focus and EDITOR_FOCUS not in capabilities:
+                    raise ConformanceError('handshake', 'Refine dropped editor focus on reconnect')
                 self.connected = True
-                self.capabilities = payload.get('capabilities', [])
+                self.capabilities = capabilities
                 self.visit = None
                 self.waiting = None
                 self.idle = False
@@ -462,6 +492,8 @@ class Session:
                 self.sync(resumed=payload['runResumed'])
                 self.modifier_bridge.start()
             elif kind == 'disconnected':
+                if self.connected:
+                    self.palette = None
                 self.connected = False
                 self.modifier_bridge.stop()
                 self.waiting = None
@@ -495,7 +527,7 @@ class Session:
     def event(self, event, cause=None):
         kind = event['type']
         if kind == 'documentAccepted':
-            if self.waiting and cause == self.waiting.command_id and event['revision'] == self.waiting.revision:
+            if self.waiting and cause in (None, self.waiting.command_id) and event['revision'] == self.waiting.revision:
                 self.waiting = None
                 self.sync()
         elif kind == 'checkFocus':
@@ -540,6 +572,7 @@ class Session:
             elif content['status'] in ('checking', 'complete', 'unavailable'):
                 self.pending_check = None
             self.render()
+            self.resume_palette()
         elif kind == 'applyRequested':
             transaction = event['transactionId']
             if transaction in self.receipts:
@@ -610,7 +643,7 @@ class Session:
                     self.show(action[2], update=True)
         elif kind == 'resyncRequired':
             if self.requires_focus:
-                if not self.waiting or cause != self.waiting.command_id:
+                if not self.waiting or cause not in (None, self.waiting.command_id):
                     return
                 if event['reason'] == 'documentNotOpen' and self.waiting.command == 'replaceDocument':
                     self.waiting = None
@@ -717,7 +750,7 @@ class Session:
     def show_clicked_suggestion(self):
         # A click opens immediately without changing keyboard Quick Apply behavior.
         selections = self.view.sel()
-        if (self.closed or not self.connected or not self.has_focus
+        if (self.closed or not self.connected or not self.has_focus or not self.content
                 or len(selections) != 1 or not selections[0].empty()
                 or self.view.is_auto_complete_visible()
                 or (self.view.is_popup_visible() and not self.open_suggestion)):
@@ -726,12 +759,15 @@ class Session:
 
     def show(self, suggestion_id=None, update=False, hover=False):
         self.refresh()
+        if suggestion_id is None and self.defer_palette('show'):
+            return
         if suggestion_id is None and self.view.sel():
             suggestion_id = self.at(self.view.sel()[0].b)
         suggestion = self.suggestion(suggestion_id)
         if not suggestion:
             return
-        same_popup = self.open_suggestion == suggestion_id and self.view.is_popup_visible()
+        same_popup = (self.open_suggestion == suggestion_id and self.view.is_popup_visible()
+                      and (not self.requires_focus or self.popup_owner == (self.visit, self.check_id, suggestion)))
         if not same_popup and self.view.is_popup_visible():
             # Sublime invokes the previous on_hide when replacing a popup.
             # Finish that lifecycle before assigning the new suggestion owner.
@@ -749,37 +785,36 @@ class Session:
             self.view.update_popup(html)
         else:
             revision = self.content['documentRevision']
-            visit = self.visit
-            check_id = self.check_id
+            owner = (self.visit, self.check_id, deepcopy(suggestion))
+            self.popup_owner = owner
             def navigate(action):
-                if not self.requires_focus or (visit is self.visit and check_id == self.check_id):
+                if self.popup_owner is owner and self.open_suggestion == suggestion_id:
                     self.action(action, suggestion_id, revision)
             self.view.show_popup(html, location=self.document.coordinates.region(suggestion['activationRange'])[0],
                 flags=sublime.HIDE_ON_MOUSE_MOVE_AWAY if hover else 0,
                 max_width=560, max_height=480,
                 on_navigate=navigate,
-                on_hide=self.popup_hidden)
+                on_hide=lambda: self.popup_hidden(owner))
 
-    def popup_hidden(self):
+    def popup_hidden(self, owner):
+        if self.popup_owner is not owner:
+            return
+        self.popup_owner = None
         self.input_epoch += 1
         self.open_suggestion = None
         self.modifier_bridge.poll(render=False)
 
     def action(self, kind, suggestion_id=None, revision=None):
         self.refresh()
+        if suggestion_id is None and revision is None and self.defer_palette(kind):
+            return
         if not self.connected or not self.content or (self.requires_focus and not self.current_grant()):
             return
         if revision and revision != self.content['documentRevision']:
             return
         suggestion_id = suggestion_id or self.open_suggestion or (self.at(self.view.sel()[0].b) if self.view.sel() else None)
         suggestion = self.suggestion(suggestion_id)
-        if not suggestion or kind not in suggestion['availableActions']:
-            return
-        if kind == 'apply' and any(action[0] == 'apply' for action in self.actions.values()):
-            return
-        if any(a[0] == kind and a[2] == suggestion_id for a in self.actions.values()):
-            return
-        if kind == 'report' and self.feedback.get(suggestion_id, {}).get(kind, {}).get('state') == 'success':
+        if not self.can_act(kind, suggestion):
             return
         if kind == 'explain':
             self.show(suggestion_id)
@@ -820,10 +855,76 @@ class Session:
         self.activation.update(self.content, self.check_id, selection,
                                card=bool(self.open_suggestion), explicit=explicit)
 
-    def modifier_input_command(self, command):
+    def can_act(self, kind, suggestion):
+        if not suggestion or kind not in suggestion['availableActions']:
+            return False
+        if any(a[0] == kind and (kind == 'apply' or a[2] == suggestion['id']) for a in self.actions.values()):
+            return False
+        feedback = self.feedback.get(suggestion['id'], {}).get(kind, {})
+        return kind != 'report' or feedback.get('state') != 'success'
+
+    def selection_signature(self):
+        return tuple((region.a, region.b) for region in self.view.sel())
+
+    def capture_palette(self):
+        if not self.current_grant() or not self.content or self.view.change_count() != self.document.stamp:
+            return None
+        selection = self.selection_signature()
+        caret = self.at(selection[0][1]) if selection else None
+        suggestion = self.suggestion(self.open_suggestion or caret)
+        targets = {'show': self.suggestion(caret), 'next': self.navigation_target(True),
+                   'previous': self.navigation_target(False)}
+        for kind in ('apply', 'dismiss', 'explain', 'report'):
+            if self.can_act(kind, suggestion):
+                targets[kind] = suggestion
+        return Palette(self.content['documentRevision'], selection, deepcopy(targets))
+
+    def expire_palette(self):
+        palette = self.palette
+        command = palette.command
+        def expire():
+            if self.palette is palette and palette.command == command:
+                self.palette = None
+        # Sublime can dispatch the command on either side of the overlay closing.
+        sublime.set_timeout(expire, 5000 if command else 250)
+
+    def defer_palette(self, command):
+        palette = self.palette
+        if not palette:
+            return False
+        if not palette.command:
+            if not palette.targets.get(command):
+                self.palette = None
+                return True
+            palette.command = command
+            self.expire_palette()
+            self.resume_palette()
+        return True
+
+    def resume_palette(self):
+        palette = self.palette
+        if not palette or not palette.command or not self.content or not self.current_grant():
+            return
+        target = palette.targets[palette.command]
+        suggestion = self.suggestion(target['id'])
+        if not suggestion and self.content['status'] in ('pending', 'checking'):
+            return
+        self.palette = None
+        if (palette.revision != self.content['documentRevision'] or palette.selection != self.selection_signature()
+                or suggestion != target):
+            return
+        if palette.command == 'show':
+            self.show(target['id'])
+        elif palette.command in ('next', 'previous'):
+            self.move_to_suggestion(target)
+        else:
+            self.action(palette.command, target['id'], palette.revision)
+
+    def modifier_input_command(self, command, overlay='command_palette'):
         blocks = self.modifier_input_blocks
         before = set(blocks)
         if command == 'show_overlay':
+            self.palette = self.capture_palette() if overlay == 'command_palette' and self.requires_focus else None
             self.editor_visit = object()
             blocks.add('overlay')
         elif command == 'hide_overlay':
@@ -891,16 +992,27 @@ class Session:
 
     def navigate(self, forward=True):
         self.refresh()
-        if not self.content or not self.content['suggestions']:
+        if self.defer_palette('next' if forward else 'previous'):
             return
+        suggestion = self.navigation_target(forward)
+        if suggestion:
+            self.move_to_suggestion(suggestion)
+
+    def navigation_target(self, forward):
+        if not self.content or not self.content['suggestions']:
+            return None
         entries = sorted((self.document.coordinates.region(s['activationRange'])[0], s['id']) for s in self.content['suggestions'])
         point = self.view.sel()[0].b if self.view.sel() else 0
         candidates = [entry for entry in entries if (entry[0] > point if forward else entry[0] < point)]
-        position, suggestion_id = (candidates[0] if candidates else entries[0]) if forward else (candidates[-1] if candidates else entries[-1])
+        _, suggestion_id = (candidates or entries)[0 if forward else -1]
+        return self.suggestion(suggestion_id)
+
+    def move_to_suggestion(self, suggestion):
+        position = self.document.coordinates.region(suggestion['activationRange'])[0]
         self.view.sel().clear()
         self.view.sel().add(sublime.Region(position))
         self.view.show(position)
-        self.show(suggestion_id)
+        self.show(suggestion['id'])
 
     def commit(self, edit, transaction):
         event = self.pending_apply

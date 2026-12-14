@@ -38,10 +38,8 @@ def validate_focus(payload, capabilities):
     activated = EDITOR_FOCUS in capabilities
     if kind in ('editorFocus', 'checkFocus') and not activated:
         raise ConformanceError('capability', 'Unnegotiated editor focus')
-    if kind in ('requestCheck', 'performAction') and ('grantId' in payload) != activated:
+    if kind in ('requestCheck', 'performAction', 'presentationContentReplaced') and ('grantId' in payload) != activated:
         raise ConformanceError('capability', 'Grant must match editor focus negotiation')
-    if kind == 'presentationContentReplaced' and 'grantId' in payload and not activated:
-        raise ConformanceError('capability', 'Unnegotiated editor focus grant')
 
 
 def base_highlight_style(envelope, capabilities):

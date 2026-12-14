@@ -3,7 +3,7 @@ import queue
 import select
 import threading
 
-from .protocol import CAPABILITIES, Connection, Rejected, discover, identifier, PROTOCOL, MAX_SEQUENCE
+from .protocol import CAPABILITIES, EDITOR_FOCUS, Connection, Rejected, discover, identifier, PROTOCOL, MAX_SEQUENCE
 from .validation import ConformanceError
 from .shortcuts import LEGACY_KEYS
 
@@ -14,6 +14,8 @@ class Transport:
         self.dispatch = dispatch
         self.callback = callback
         self.stop_event = threading.Event()
+        self.active = threading.Event()
+        self.active.set()
         self.outbox = queue.Queue(maxsize=16)
         self.connection = None
         self.run_id = identifier()
@@ -24,9 +26,9 @@ class Transport:
     def start(self):
         self.thread.start()
 
-    def send(self, command):
+    def send(self, command, command_id=None):
         try:
-            self.outbox.put_nowait(command)
+            self.outbox.put_nowait((command, command_id))
             return True
         except queue.Full:
             self.disconnect()
@@ -37,10 +39,17 @@ class Transport:
         if connection:
             connection.close()
 
+    def pause(self):
+        self.active.clear()
+        if self.connection:
+            self.send(None)
+
+    def resume(self):
+        self.active.set()
+
     def stop(self):
-        # A final closeDocument releases native ownership promptly when connected.
-        # It is sent by the worker, never by the editor thread.
         self.stop_event.set()
+        self.active.set()
 
     def _notify(self, kind, payload):
         done = threading.Event()
@@ -59,6 +68,9 @@ class Transport:
     def _run(self):
         delay = 1
         while not self.stop_event.is_set():
+            self.active.wait()
+            if self.stop_event.is_set():
+                return
             try:
                 disconnected_message = 'Refine disconnected — reconnecting'
                 descriptor = discover(self.store)
@@ -73,20 +85,27 @@ class Transport:
                 self.connection = connection
                 self.generation += 1
                 self._notify('connected', connection.welcome)
-                delay = 1
-                while not self.stop_event.is_set():
+                if EDITOR_FOCUS not in connection.capabilities:
+                    delay = 1
+                while True:
                     for _ in range(16):
                         try:
-                            command = self.outbox.get_nowait()
+                            command, command_id = self.outbox.get_nowait()
                         except queue.Empty:
                             break
+                        if command is None:
+                            raise EOFError('Idle editor')
                         for item in command if isinstance(command, list) else [command]:
-                            connection.send(item)
+                            connection.send(item, command_id)
+                    if self.stop_event.is_set():
+                        break
                     readable, _, _ = select.select([connection.socket], [], [], 0.05)
                     if readable:
                         envelope = connection.receive()
-                        self._notify('event', envelope['event'])
+                        self._notify('frame', envelope)
                         event = envelope['event']
+                        if event['type'] == 'checkFocus' and event['phase'] == 'granted':
+                            delay = 1
                         if (event['type'] == 'fault' and event['fatal']) or connection.event_sequence > MAX_SEQUENCE:
                             break
                 if self.stop_event.is_set():
@@ -110,5 +129,8 @@ class Transport:
                         break
             if not self.stop_event.is_set():
                 self._notify('disconnected', disconnected_message)
-                self.stop_event.wait(delay)
-                delay = min(delay * 2, 15)
+                if self.active.is_set():
+                    self.stop_event.wait(delay)
+                    delay = min(delay * 2, 15)
+                else:
+                    delay = 1

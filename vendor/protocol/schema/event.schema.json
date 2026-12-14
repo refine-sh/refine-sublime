@@ -32,6 +32,9 @@
     },
     {
       "$ref": "#/$defs/modifierShortcutPressed"
+    },
+    {
+      "$ref": "editor-focus.schema.json#/$defs/checkFocus"
     }
   ],
   "$defs": {
@@ -86,6 +89,9 @@
         },
         "content": {
           "$ref": "shared.schema.json#/$defs/presentationContent"
+        },
+        "grantId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
         }
       }
     },

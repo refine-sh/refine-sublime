@@ -12,7 +12,7 @@ if '_session' in globals():
         if _module in sys.modules:
             importlib.reload(sys.modules[_module])
 
-from .refine.editor import Session, syntax_for
+from .refine.editor import Session, is_widget, syntax_for
 from .refine.protocol import make_store
 
 _session = None
@@ -23,11 +23,9 @@ def activate(view):
     global _session
     if _store is None or sublime.platform() != 'osx' or not view or not view.is_valid():
         return None
-    if view.settings().get('is_widget'):
+    if is_widget(view):
         if _session:
-            _session.has_focus = False
-            _session.input_epoch += 1
-            _session.modifier_bridge.invalidate()
+            _session.set_focus(False)
         return _session
     syntax = syntax_for(view)
     if _session and (_session.closed or not syntax or _session.view.buffer_id() != view.buffer_id()):
@@ -36,10 +34,9 @@ def activate(view):
     if not syntax:
         return None
     if _session:
-        _session.has_focus = True
         _session.modifier_input_blocks.discard('overlay')
-        _session.input_epoch += 1
         _session.attach_view(view)
+        _session.set_focus(True)
     else:
         try:
             _session = Session(view, _store)
@@ -79,14 +76,11 @@ class RefineEvents(sublime_plugin.EventListener):
 
     def on_deactivated(self, view):
         if _session and view.id() == _session.view.id():
-            _session.has_focus = False
-            _session.input_epoch += 1
-            _session.modifier_bridge.invalidate()
-            _session.activation.cancel()
-            _session.render_activation()
+            _session.set_focus(False)
 
     def on_load(self, view):
-        if view.window() and view.window().active_view() == view:
+        window = view.window()
+        if window and window == sublime.active_window() and window.active_view() == view and not _session:
             activate(view)
 
     def on_modified(self, view):
@@ -126,6 +120,12 @@ class RefineEvents(sublime_plugin.EventListener):
 
 class RefineCheckCommand(sublime_plugin.TextCommand):
     def run(self, edit):
+        window = self.view.window()
+        if is_widget(self.view) or not window or window != sublime.active_window() or window.active_view() != self.view:
+            return
+        window.focus_view(self.view)
+        if window.active_view() != self.view or window != sublime.active_window():
+            return
         session = activate(self.view)
         if session:
             session.check()

@@ -36,7 +36,9 @@ Manual smoke test before release:
 4. Edit while checking, then try an old popup; verify it cannot change the new text.
 5. Request an explanation and navigate between suggestions with commands.
 6. Switch tabs, open a clone in another group, and close views; verify marks belong
-   to the active buffer and the Command Palette does not disconnect the session.
+   to the active buffer. Open Find and the Command Palette. With editor focus
+   support, verify checks pause, marks disappear, and the idle connection closes.
+   Return to the editor and verify a fresh grant restores the current text.
 7. Restart Refine; verify reconnection, no repeated edit, and accurate status.
 8. Disable automatic checks in Refine and verify typing alone does not request a
    manual check. Check a selection explicitly.

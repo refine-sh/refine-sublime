@@ -11,9 +11,11 @@ specifications:
 - [standalone-modifier-shortcuts.v1](../spec/standalone-modifier-shortcuts-v1.md)
   defines the standalone modifier bridge;
 - [check-diagnostics.v1](../spec/check-diagnostics-v1.md) identifies unchecked
-  passages in partial results without carrying source text; and
+  passages in partial results without carrying source text.
 - [wavy-underline-highlight.v1](../spec/wavy-underline-highlight-v1.md) adds the
   `wavyUnderline` highlight style, with an `underline` fallback for base clients.
+- [editor-focus.v1](../spec/editor-focus-v1.md) restricts checks to the active editor
+  and defines focus confirmation, interruption and recovery.
 
 Future entries are append-only, immutable, versioned identifiers in a
 publisher-controlled reverse-domain namespace, ending in `.vN`; Refine-owned

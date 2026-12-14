@@ -35,11 +35,16 @@ from refine.presentation import card
 class FakeTransport:
     def __init__(self, store, dispatch, callback):
         self.commands = []
+        self.command_ids = []
+        self.paused = False
         self.disconnected = False
     def start(self): pass
-    def send(self, command):
+    def send(self, command, command_id=None):
+        self.command_ids.append(command_id)
         self.commands.extend(command if isinstance(command, list) else [command])
         return True
+    def pause(self): self.paused = True
+    def resume(self): self.paused = False
     def stop(self): pass
     def disconnect(self): self.disconnected = True
 

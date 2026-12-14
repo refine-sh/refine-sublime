@@ -26,6 +26,9 @@
     },
     {
       "$ref": "#/$defs/setModifierShortcutOwner"
+    },
+    {
+      "$ref": "editor-focus.schema.json#/$defs/editorFocus"
     }
   ],
   "$defs": {
@@ -93,6 +96,9 @@
         },
         "intent": {
           "$ref": "shared.schema.json#/$defs/checkIntent"
+        },
+        "grantId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
         }
       }
     },
@@ -121,6 +127,9 @@
         },
         "suggestion": {
           "$ref": "shared.schema.json#/$defs/suggestionReference"
+        },
+        "grantId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
         }
       }
     },

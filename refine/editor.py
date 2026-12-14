@@ -1,9 +1,11 @@
 """Editor-owned state. Every method runs on Sublime's main thread."""
 import sublime
+from dataclasses import dataclass
 from html import escape
+from typing import Optional
 
 from .document import Document
-from .protocol import identifier
+from .protocol import EDITOR_FOCUS, identifier
 from .transport import Transport
 from .validation import ConformanceError
 from .presentation import card
@@ -14,8 +16,45 @@ from .colors import FALLBACK_SCOPES, scopes_for, fill_scope
 REGION_KEYS = ('refine.grammar', 'refine.fluency', 'refine.mixed', 'refine.active', 'refine.tip')
 
 
+@dataclass(frozen=True)
+class Claim:
+    visit_id: str
+    revision: str
+
+
+@dataclass(frozen=True)
+class Confirmation(Claim):
+    challenge_id: str
+
+
+@dataclass(frozen=True)
+class Grant:
+    visit_id: str
+    grant_id: str
+
+
+@dataclass(frozen=True)
+class DocumentAck:
+    command_id: str
+    revision: str
+    command: str
+
+
+@dataclass
+class ManualCheck:
+    request: dict
+    editor_visit: object
+    reservation: Optional[str] = None
+    submitted: Optional[str] = None
+    check_id: Optional[str] = None
+
+
+def is_widget(view):
+    return bool(view.settings().get('is_widget') or getattr(view, 'element', lambda: None)())
+
+
 def syntax_for(view):
-    if view.settings().get('is_widget') or view.settings().get('refine_enabled', True) is False:
+    if is_widget(view) or view.settings().get('refine_enabled', True) is False:
         return None
     if view.match_selector(0, 'text.html.markdown'):
         return 'markdownDocumentHardLineBreaks'
@@ -39,6 +78,7 @@ class Session:
         self.check_id = None
         self.input_epoch = 0
         self.has_focus = True
+        self.editor_visit = object()
         self.modifier_input_blocks = set()
         self.modifier_bridge = ModifierBridge(self)
         self.open_suggestion = None
@@ -47,8 +87,14 @@ class Session:
         self.feedback = {}
         self.actions = {}
         self.receipts = {}
+        self.awaiting_receipts = {}
         self.pending_check = None
-        self.pending_check_sent = False
+        self.visit = None
+        self.waiting = None
+        self.idle = False
+        self.monitor_started = False
+        self.retired_checks = set()
+        self.retired_requests = set()
         self.pending_apply = None
         self.applying = False
         self.serial = 0
@@ -68,10 +114,155 @@ class Session:
         text = self.view.substr(sublime.Region(0, self.view.size()))
         changed = self.document.observe(text, syntax, self.view.change_count(), force)
         if changed:
+            self.retired_checks.clear()
+            self.retired_requests.clear()
+            self.check_id = None
             self.clear_presentation()
-            if self.pending_check and self.pending_check['revision'] != self.document.snapshot['revision']:
-                self.pending_check = None
+            if self.pending_check and self.pending_check.request['revision'] != self.document.snapshot['revision']:
+                self.cancel_check()
         return changed
+
+    @property
+    def requires_focus(self):
+        return EDITOR_FOCUS in self.capabilities
+
+    def editor_focused(self):
+        if self.closed or not self.has_focus or not self.view.is_valid() or not syntax_for(self.view):
+            return False
+        window = self.view.window()
+        return bool(window and window == sublime.active_window() and window.active_view() == self.view
+                    and not window.active_panel() and 'overlay' not in self.modifier_input_blocks
+                    and not self.view.is_auto_complete_visible()
+                    and (not self.view.is_popup_visible() or self.open_suggestion))
+
+    def current_grant(self):
+        if isinstance(self.visit, Grant) and self.editor_focused():
+            return self.visit.grant_id
+        return None
+
+    def set_focus(self, focused):
+        if not focused:
+            self.editor_visit = object()
+        self.has_focus = focused
+        self.input_epoch += 1
+        self.modifier_bridge.invalidate()
+        if not focused:
+            self.activation.cancel()
+            self.render_activation()
+        self.reconcile_focus()
+
+    def monitor_focus(self):
+        if self.closed:
+            return
+        self.reconcile_focus()
+        sublime.set_timeout(self.monitor_focus, 250)
+
+    def reconcile_focus(self):
+        if not self.requires_focus or self.closed:
+            return
+        if not self.editor_focused():
+            if self.visit or self.pending_check or self.content:
+                self.release()
+            if not self.applying and not self.awaiting_receipts and not self.idle:
+                self.pause_display()
+                self.idle = True
+                self.connected = False
+                self.transport.pause()
+        elif self.idle:
+            self.idle = False
+            self.transport.resume()
+        elif self.connected and not self.visit and not self.waiting and not self.applying:
+            self.sync()
+
+    def release(self):
+        visit = self.visit
+        self.visit = None
+        self.pending_check = None
+        if visit:
+            self.send({'type': 'editorFocus', 'phase': 'release', 'visitId': visit.visit_id})
+        if self.applying or self.awaiting_receipts:
+            self.pause_display()
+
+    def pause_display(self):
+        self.clear_presentation()
+        self.actions.clear()
+        self.check_id = None
+        self.status = 'Refine: paused — focus the document editor to check writing'
+        self.view.set_status('refine', self.status)
+
+    def cancel_check(self):
+        pending = self.pending_check
+        self.pending_check = None
+        if pending and pending.reservation and self.visit:
+            self.send({'type': 'editorFocus', 'phase': 'withdraw', 'visitId': self.visit.visit_id,
+                       'reservedCommandId': pending.reservation})
+
+    def selection_matches(self):
+        selection = self.pending_check.request.get('intent', {}).get('selection')
+        if not selection:
+            return True
+        ranges = self.view.sel()
+        return (len(ranges) == 1 and self.view.change_count() == self.document.stamp
+                and selection['range'] == self.document.coordinates.range(ranges[0].begin(), ranges[0].end()))
+
+    def focus_event(self, event):
+        visit = self.visit
+        if not visit or visit.visit_id != event['visitId']:
+            return
+        phase = event['phase']
+        pending = self.pending_check
+        if phase in ('interrupted', 'revoked'):
+            if isinstance(visit, Grant) and event.get('grantId', visit.grant_id) != visit.grant_id:
+                return
+            if phase == 'revoked':
+                self.visit = Claim(visit.visit_id, self.sent_revision)
+                if pending and (pending.submitted or pending.reservation):
+                    self.pending_check = None
+                self.pause_display()
+                return
+            request_id, check_id = event.get('requestId'), event.get('checkId')
+            if request_id:
+                self.retired_requests.add(request_id)
+            if check_id:
+                self.retired_checks.add(check_id)
+            matches = pending and ((request_id and request_id in (pending.submitted, pending.reservation))
+                                  or (check_id and check_id == pending.check_id))
+            if matches:
+                self.pending_check = None
+            if check_id and check_id == self.check_id:
+                self.pause_display()
+            elif matches:
+                if self.content:
+                    self.render()
+                else:
+                    self.status = 'Refine: check interrupted'
+                    self.view.set_status('refine', self.status)
+            return
+        if not self.editor_focused():
+            self.reconcile_focus()
+            return
+        self.refresh()
+        revision = self.document.snapshot['revision']
+        if self.waiting or revision != self.sent_revision:
+            self.sync()
+            return
+        if event['revision'] != revision:
+            return
+        if phase == 'challenge':
+            confirmation = Confirmation(visit.visit_id, revision, event['challengeId'])
+            if visit == confirmation:
+                return
+            command = {'type': 'editorFocus', 'phase': 'confirm', 'visitId': visit.visit_id,
+                       'revision': revision, 'challengeId': event['challengeId']}
+            if not isinstance(visit, Grant):
+                self.visit = confirmation
+                if self.pending_check and self.selection_matches():
+                    self.pending_check.reservation = identifier()
+                    command['reservedCommandId'] = self.pending_check.reservation
+            self.send(command, identifier())
+        elif phase == 'granted' and isinstance(visit, Confirmation) and visit.revision == revision:
+            self.visit = Grant(visit.visit_id, event['grantId'])
+            self.submit_check()
 
     def clear_presentation(self):
         self.input_epoch += 1
@@ -91,6 +282,8 @@ class Session:
         self.actions = {key: value for key, value in self.actions.items() if value[0] == 'apply'}
 
     def close(self):
+        if self.requires_focus and self.visit:
+            self.release()
         self.closed = True
         self.modifier_bridge.stop()
         self.clear_presentation()
@@ -99,6 +292,8 @@ class Session:
 
     def attach_view(self, view):
         if self.view.id() != view.id():
+            if self.requires_focus:
+                self.set_focus(False)
             for key in REGION_KEYS:
                 self.view.erase_regions(key)
             if self.open_suggestion:
@@ -128,32 +323,70 @@ class Session:
         # Coalesce source observation; checking/debounce policy belongs to Refine.
         sublime.set_timeout(publish, 150)
 
-    def send(self, command):
-        if self.connected and self.transport.send(command):
+    def send(self, command, command_id=None):
+        if self.connected and self.transport.send(command, command_id):
             return True
         self.connected = False
         return False
 
     def sync(self, resumed=False):
-        if not self.connected or self.closed:
+        if not self.connected or self.closed or self.waiting:
+            return
+        if self.requires_focus and not self.editor_focused() and not self.awaiting_receipts:
+            self.reconcile_focus()
             return
         self.refresh()
         snapshot = self.document.snapshot
         if self.sent_revision != snapshot['revision']:
             command_type = 'replaceDocument' if self.sent_revision is not None or resumed else 'openDocument'
-            if not self.send({'type': command_type, 'snapshot': snapshot}):
+            command_id = identifier()
+            if not self.send({'type': command_type, 'snapshot': snapshot}, command_id):
                 return
             self.sent_revision = snapshot['revision']
+            if self.requires_focus:
+                ack = DocumentAck(command_id, self.sent_revision, command_type)
+                self.waiting = ack
+                def timeout():
+                    if self.connected and not self.closed and self.waiting == ack:
+                        self.transport.disconnect()
+                sublime.set_timeout(timeout, 5000)
+                return
+        if self.requires_focus and not self.editor_focused():
+            return
         self.attention()
-        if self.pending_check and not self.pending_check_sent and self.pending_check['revision'] == snapshot['revision']:
-            # Keep until presentation arrives, so a disconnect can restore the explicit check.
-            if self.send(self.pending_check):
-                self.pending_check_sent = True
-                self.status = 'Refine: checking…'
-                self.view.set_status('refine', self.status)
+        if self.requires_focus and not isinstance(self.visit, Grant):
+            if not self.visit or self.visit.revision != self.sent_revision:
+                self.visit = Claim(self.visit.visit_id if self.visit else identifier(), self.sent_revision)
+                self.send({'type': 'editorFocus', 'phase': 'claim', 'visitId': self.visit.visit_id,
+                           'revision': self.sent_revision})
+            return
+        self.submit_check()
+
+    def submit_check(self):
+        pending = self.pending_check
+        if not pending or pending.submitted or pending.request['revision'] != self.sent_revision:
+            return
+        command = pending.request
+        if self.requires_focus:
+            grant_id = self.current_grant()
+            if not grant_id or self.waiting:
+                return
+            if not self.selection_matches():
+                self.cancel_check()
+                return
+            command = dict(command, grantId=grant_id)
+        command_id = pending.reservation or identifier()
+        if self.send(command, command_id):
+            pending.reservation = None
+            pending.submitted = command_id
+            self.status = 'Refine: checking…'
+            self.view.set_status('refine', self.status)
 
     def attention(self):
         if not self.connected or not self.document.snapshot:
+            return
+        if self.requires_focus and (self.waiting or not self.editor_focused()
+                                    or self.sent_revision != self.document.snapshot['revision']):
             return
         if self.view.change_count() != self.document.stamp:
             return
@@ -168,6 +401,8 @@ class Session:
         self.send({'type': 'updateAttention', 'revision': self.document.snapshot['revision'], 'attention': attention})
 
     def selection_modified(self):
+        if self.requires_focus and self.pending_check and not self.pending_check.submitted and not self.selection_matches():
+            self.cancel_check()
         self.input_epoch += 1
         self.update_activation(explicit=True)
         if self.content and self.view.change_count() == self.document.stamp:
@@ -179,18 +414,21 @@ class Session:
         sublime.set_timeout(lambda: self.attention() if not self.closed and serial == self.attention_serial else None, 100)
 
     def check(self):
+        if self.requires_focus and not self.editor_focused():
+            self.reconcile_focus()
+            return
         self.refresh()
-        self.pending_check_sent = False
-        self.pending_check = {'type': 'requestCheck', 'revision': self.document.snapshot['revision']}
+        self.cancel_check()
+        request = {'type': 'requestCheck', 'revision': self.document.snapshot['revision']}
         selections = self.view.sel()
         if len(selections) == 1 and not selections[0].empty():
             selection = selections[0]
-            self.pending_check['intent'] = {'selection': {'sourceId': 'document',
+            request['intent'] = {'selection': {'sourceId': 'document',
                 'range': self.document.coordinates.range(selection.begin(), selection.end())}}
         elif len(selections) > 1:
             sublime.status_message('Refine: select one range, or clear selections to check the document')
-            self.pending_check = None
             return
+        self.pending_check = ManualCheck(request, self.editor_visit)
         self.sync()
 
     def receive(self, kind, payload):
@@ -200,15 +438,24 @@ class Session:
             if kind == 'connected':
                 self.connected = True
                 self.capabilities = payload.get('capabilities', [])
-                self.pending_check_sent = False
+                self.visit = None
+                self.waiting = None
+                self.idle = False
                 self.sent_revision = None
                 self.refresh()
+                if self.requires_focus and self.pending_check and self.pending_check.editor_visit is not self.editor_visit:
+                    self.pending_check = None
+                if self.requires_focus and not self.monitor_started:
+                    self.monitor_started = True
+                    sublime.set_timeout(self.monitor_focus, 250)
                 if not payload['runResumed']:
                     self.receipts.clear()
+                    self.awaiting_receipts.clear()
                     self.actions.clear()
                 else:
-                    if self.receipts and not self.send([{'type': 'completeApply', 'transactionId': transaction, 'outcome': outcome}
-                                                       for transaction, outcome in self.receipts.items()]):
+                    if self.awaiting_receipts and not self.send([
+                            {'type': 'completeApply', 'transactionId': tx, 'outcome': self.receipts[tx]}
+                            for tx in self.awaiting_receipts.values()]):
                         return
                 self.status = 'Refine: connected'
                 self.view.set_status('refine', self.status)
@@ -217,11 +464,26 @@ class Session:
             elif kind == 'disconnected':
                 self.connected = False
                 self.modifier_bridge.stop()
+                self.waiting = None
+                self.visit = None
+                self.retired_checks.clear()
+                self.retired_requests.clear()
+                if self.pending_check:
+                    if self.requires_focus and (self.pending_check.submitted or not self.editor_focused()):
+                        self.pending_check = None
+                    else:
+                        self.pending_check = ManualCheck(self.pending_check.request, self.pending_check.editor_visit)
                 self.sent_revision = None
                 self.clear_presentation()
                 self.actions.clear()
-                self.status = payload
-                self.view.set_status('refine', payload)
+                if self.requires_focus and not self.editor_focused():
+                    self.pause_display()
+                    self.reconcile_focus()
+                else:
+                    self.status = payload
+                    self.view.set_status('refine', payload)
+            elif kind == 'frame':
+                self.event(payload['event'], payload.get('causeCommandId'))
             elif kind == 'event':
                 self.event(payload)
         except (ConformanceError, ValueError, KeyError, IndexError, UnicodeError):
@@ -230,11 +492,23 @@ class Session:
             self.view.set_status('refine', 'Refine: invalid or stale server data; reconnecting')
             self.transport.disconnect()
 
-    def event(self, event):
+    def event(self, event, cause=None):
         kind = event['type']
-        if kind in ('modifierShortcutAvailability', 'modifierShortcutPressed'):
+        if kind == 'documentAccepted':
+            if self.waiting and cause == self.waiting.command_id and event['revision'] == self.waiting.revision:
+                self.waiting = None
+                self.sync()
+        elif kind == 'checkFocus':
+            self.focus_event(event)
+        elif kind in ('modifierShortcutAvailability', 'modifierShortcutPressed'):
             self.modifier_bridge.receive(event)
         elif kind == 'presentationContentReplaced':
+            if self.requires_focus and (not event.get('grantId') or self.current_grant() != event['grantId']
+                                        or event['checkId'] in self.retired_checks or cause in self.retired_requests):
+                return
+            if (self.requires_focus and self.content and self.check_id == event['checkId']
+                    and event['content']['status'] == 'pending' and self.content['status'] != 'pending'):
+                return
             self.refresh()
             content = event['content']
             if content['documentRevision'] != self.document.snapshot['revision']:
@@ -248,12 +522,22 @@ class Session:
                     self.document.coordinates.region(span)
             self.input_epoch += 1
             self.modifier_bridge.invalidate()
+            if self.requires_focus and self.check_id and self.check_id != event['checkId']:
+                self.retired_checks.add(self.check_id)
             self.check_id = event['checkId']
             self.content = content
             self.shortcuts = Shortcuts(content['interaction']['quickApply'], self.capabilities,
                                        native_monitor_available=self.modifier_bridge.monitor_available)
             self.update_activation()
-            if content['status'] in ('checking', 'complete', 'unavailable'):
+            if self.requires_focus:
+                pending = self.pending_check
+                if pending and cause and cause == pending.submitted:
+                    if pending.check_id and pending.check_id != self.check_id:
+                        raise ValueError('Request bound to multiple checks')
+                    pending.check_id = self.check_id
+                if pending and pending.check_id == self.check_id and content['status'] in ('complete', 'unavailable', 'closed'):
+                    self.pending_check = None
+            elif content['status'] in ('checking', 'complete', 'unavailable'):
                 self.pending_check = None
             self.render()
         elif kind == 'applyRequested':
@@ -261,7 +545,13 @@ class Session:
             if transaction in self.receipts:
                 self.send({'type': 'completeApply', 'transactionId': transaction, 'outcome': self.receipts[transaction]})
                 return
+            self.awaiting_receipts[event['actionId']] = transaction
             action = self.actions.pop(event['actionId'], None)
+            if self.requires_focus and (not self.current_grant() or not action):
+                self.refresh()
+                self.finish_apply(transaction, {'status': 'rejected', 'reason': 'staleRevision',
+                                               'snapshot': self.document.snapshot})
+                return
             if not action or action[0] != 'apply' or action[1] != event['request']['expectedRevision']:
                 self.finish_apply(transaction, {'status': 'unavailable'})
                 return
@@ -302,6 +592,8 @@ class Session:
                 self.explanation = ''
             self.show(self.open_suggestion, update=True)
         elif kind in ('actionCompleted', 'actionRejected'):
+            if self.awaiting_receipts.pop(event['actionId'], None) and self.requires_focus:
+                self.reconcile_focus()
             action = self.actions.pop(event['actionId'], None)
             if action:
                 if kind == 'actionCompleted':
@@ -317,6 +609,15 @@ class Session:
                         self.explanation = ''
                     self.show(action[2], update=True)
         elif kind == 'resyncRequired':
+            if self.requires_focus:
+                if not self.waiting or cause != self.waiting.command_id:
+                    return
+                if event['reason'] == 'documentNotOpen' and self.waiting.command == 'replaceDocument':
+                    self.waiting = None
+                    self.sent_revision = None
+                    self.sync()
+                    return
+                raise ValueError('Authoritative snapshot rejected')
             self.refresh(force=True)
             self.sent_revision = None if event['reason'] == 'documentNotOpen' else 'resync'
             self.sync()
@@ -448,10 +749,15 @@ class Session:
             self.view.update_popup(html)
         else:
             revision = self.content['documentRevision']
+            visit = self.visit
+            check_id = self.check_id
+            def navigate(action):
+                if not self.requires_focus or (visit is self.visit and check_id == self.check_id):
+                    self.action(action, suggestion_id, revision)
             self.view.show_popup(html, location=self.document.coordinates.region(suggestion['activationRange'])[0],
                 flags=sublime.HIDE_ON_MOUSE_MOVE_AWAY if hover else 0,
                 max_width=560, max_height=480,
-                on_navigate=lambda action: self.action(action, suggestion_id, revision),
+                on_navigate=navigate,
                 on_hide=self.popup_hidden)
 
     def popup_hidden(self):
@@ -461,7 +767,7 @@ class Session:
 
     def action(self, kind, suggestion_id=None, revision=None):
         self.refresh()
-        if not self.connected or not self.content:
+        if not self.connected or not self.content or (self.requires_focus and not self.current_grant()):
             return
         if revision and revision != self.content['documentRevision']:
             return
@@ -484,8 +790,11 @@ class Session:
         revision = self.content['documentRevision']
         self.actions[action_id] = (kind, revision, suggestion_id)
         self.set_feedback(self.actions[action_id], 'busy', '')
-        if not self.send({'type': 'performAction', 'actionId': action_id, 'kind': kind,
-                         'suggestion': {'id': suggestion_id, 'documentRevision': revision}}):
+        command = {'type': 'performAction', 'actionId': action_id, 'kind': kind,
+                   'suggestion': {'id': suggestion_id, 'documentRevision': revision}}
+        if self.requires_focus:
+            command['grantId'] = self.visit.grant_id
+        if not self.send(command):
             action = self.actions.pop(action_id, None)
             self.set_feedback(action, 'error', 'Refine disconnected. Reconnect and try again.')
             if kind == 'explain':
@@ -515,6 +824,7 @@ class Session:
         blocks = self.modifier_input_blocks
         before = set(blocks)
         if command == 'show_overlay':
+            self.editor_visit = object()
             blocks.add('overlay')
         elif command == 'hide_overlay':
             blocks.discard('overlay')
@@ -528,8 +838,11 @@ class Session:
             self.input_epoch += 1
             self.modifier_bridge.invalidate()
             self.modifier_bridge.poll()
+            self.reconcile_focus()
 
     def shortcut_suggestion(self):
+        if self.requires_focus and not self.current_grant():
+            return None
         if (self.closed or not self.has_focus or not self.connected or not self.content or not self.shortcuts
                 or self.view.change_count() != self.document.stamp):
             return None
@@ -599,7 +912,9 @@ class Session:
         mutation_started = False
         try:
             self.refresh()
-            if self.view.is_read_only():
+            if self.requires_focus and not self.current_grant():
+                outcome = {'status': 'rejected', 'reason': 'staleRevision', 'snapshot': self.document.snapshot}
+            elif self.view.is_read_only():
                 outcome = {'status': 'unsupported', 'reason': 'readOnly', 'snapshot': self.document.snapshot}
             else:
                 plan, reason = self.document.plan(event['request'])
@@ -629,6 +944,6 @@ class Session:
     def finish_apply(self, transaction, outcome):
         self.receipts[transaction] = outcome
         self.send({'type': 'completeApply', 'transactionId': transaction, 'outcome': outcome})
-        if 'snapshot' in outcome:
+        if 'snapshot' in outcome and not self.waiting:
             self.sent_revision = outcome['snapshot']['revision']
         self.attention()

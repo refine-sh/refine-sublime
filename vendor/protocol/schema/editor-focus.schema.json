@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "editor-focus.schema.json",
+  "title": "Active editor checks v1",
+  "$defs": {
+    "editorFocus": {
+      "type": "object",
+      "required": [
+        "type",
+        "phase",
+        "visitId"
+      ],
+      "properties": {
+        "type": {
+          "const": "editorFocus"
+        },
+        "visitId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        },
+        "challengeId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        },
+        "reservedCommandId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "phase": {
+              "const": "claim"
+            },
+            "challengeId": false,
+            "reservedCommandId": false
+          },
+          "required": [
+            "revision"
+          ]
+        },
+        {
+          "properties": {
+            "phase": {
+              "const": "confirm"
+            }
+          },
+          "required": [
+            "revision",
+            "challengeId"
+          ]
+        },
+        {
+          "properties": {
+            "phase": {
+              "const": "release"
+            },
+            "challengeId": false,
+            "reservedCommandId": false,
+            "revision": false
+          }
+        },
+        {
+          "properties": {
+            "phase": {
+              "const": "withdraw"
+            },
+            "challengeId": false,
+            "revision": false
+          },
+          "required": [
+            "reservedCommandId"
+          ]
+        }
+      ]
+    },
+    "checkFocus": {
+      "type": "object",
+      "required": [
+        "type",
+        "phase",
+        "visitId"
+      ],
+      "properties": {
+        "type": {
+          "const": "checkFocus"
+        },
+        "visitId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        },
+        "challengeId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        },
+        "checkId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        },
+        "grantId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        },
+        "requestId": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "shared.schema.json#/$defs/identifier"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "phase": {
+              "const": "challenge"
+            },
+            "checkId": false,
+            "grantId": false,
+            "requestId": false
+          },
+          "required": [
+            "revision",
+            "challengeId"
+          ]
+        },
+        {
+          "properties": {
+            "phase": {
+              "const": "granted"
+            },
+            "challengeId": false,
+            "checkId": false,
+            "requestId": false
+          },
+          "required": [
+            "revision",
+            "grantId"
+          ]
+        },
+        {
+          "properties": {
+            "phase": {
+              "const": "revoked"
+            },
+            "challengeId": false,
+            "checkId": false,
+            "requestId": false,
+            "revision": false
+          }
+        },
+        {
+          "properties": {
+            "phase": {
+              "const": "interrupted"
+            },
+            "challengeId": false,
+            "revision": false
+          },
+          "anyOf": [
+            {
+              "required": [
+                "requestId"
+              ]
+            },
+            {
+              "required": [
+                "checkId"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

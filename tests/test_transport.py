@@ -12,6 +12,58 @@ from refine.transport import Transport
 
 
 class TransportTests(unittest.TestCase):
+    def test_focus_reservation_survives_outbox_and_release_flushes_before_idle(self):
+        capability = 'com.runjuu.refine.editor-focus.v1'
+        with tempfile.TemporaryDirectory(prefix='focus-', dir='/tmp') as directory:
+            path = str(Path(directory) / 'refine.sock')
+            descriptor = {'socketPath': path, 'serverEpoch': 'epoch', 'launchToken': 'A' * 64}
+            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.addCleanup(listener.close)
+            listener.bind(path)
+            listener.listen(1)
+            listener.settimeout(3)
+            def callback(kind, payload):
+                if kind == 'connected':
+                    transport.send({'type': 'editorFocus', 'phase': 'claim', 'visitId': 'visit', 'revision': 'r'})
+                elif kind == 'frame':
+                    if payload['event']['phase'] == 'challenge':
+                        transport.send({'type': 'editorFocus', 'phase': 'confirm', 'visitId': 'visit',
+                                        'revision': 'r', 'challengeId': 'c', 'reservedCommandId': 'request'}, 'confirm')
+                    else:
+                        transport.send({'type': 'requestCheck', 'revision': 'r', 'grantId': 'g'}, 'request')
+                        transport.send({'type': 'editorFocus', 'phase': 'release', 'visitId': 'visit'})
+                        transport.pause()
+            with patch('refine.transport.discover', return_value=descriptor) as discovery:
+                transport = Transport(make_store(), lambda fn: fn(), callback)
+                transport.start()
+                try:
+                    connection, _ = listener.accept()
+                    with connection:
+                        connection.settimeout(3)
+                        self.assertIn(capability, receive_frame(connection)['capabilities'])
+                        connection.sendall(encode_frame({'type': 'welcome', 'protocol': {'major': 1, 'minor': 0},
+                            'serverEpoch': 'epoch', 'runResumed': False, 'capabilities': [capability],
+                            'limits': {'maxFrameBytes': 8388608, 'maxSources': 2, 'maxSourceBytes': 1048576}}))
+                        self.assertEqual(receive_frame(connection)['command']['phase'], 'claim')
+                        connection.sendall(encode_frame({'type': 'event', 'sequence': 1, 'epoch': 'epoch',
+                            'event': {'type': 'checkFocus', 'visitId': 'visit', 'revision': 'r',
+                                      'phase': 'challenge', 'challengeId': 'c'}}))
+                        confirmation = receive_frame(connection)
+                        self.assertEqual(confirmation['id'], 'confirm')
+                        connection.sendall(encode_frame({'type': 'event', 'sequence': 2, 'epoch': 'epoch',
+                            'event': {'type': 'checkFocus', 'visitId': 'visit', 'revision': 'r',
+                                      'phase': 'granted', 'grantId': 'g'}}))
+                        manual = receive_frame(connection)
+                        self.assertEqual(manual['id'], confirmation['command']['reservedCommandId'])
+                        self.assertEqual(manual['command']['grantId'], 'g')
+                        self.assertEqual(receive_frame(connection)['command']['phase'], 'release')
+                        self.assertEqual(connection.recv(1), b'')
+                        self.assertEqual(discovery.call_count, 1)
+                finally:
+                    transport.stop()
+                    transport.thread.join(4)
+                self.assertFalse(transport.thread.is_alive())
+
     def test_worker_handshake_dispatch_and_graceful_close(self):
         with tempfile.TemporaryDirectory(prefix='rst-', dir='/tmp') as directory:
             root = Path(directory)
@@ -42,6 +94,7 @@ class TransportTests(unittest.TestCase):
                             'com.runjuu.refine.suggestion-shortcuts.v1',
                             'com.runjuu.refine.suggestion-shortcuts.v2',
                             'com.runjuu.refine.standalone-modifier-shortcuts.v1',
+                            'com.runjuu.refine.editor-focus.v1',
                             'com.runjuu.refine.wavy-underline-highlight.v1'})
                         self.assertNotIn('leftShift', hello['hostCapabilities']['interceptableSuggestionActionKeys'])
                         connection.sendall(encode_frame({'type': 'welcome', 'protocol': {'major': 1, 'minor': 0},
@@ -59,7 +112,7 @@ class TransportTests(unittest.TestCase):
                 if kind == 'connected':
                     transport.send({'type': 'openDocument', 'snapshot': {'revision': 'r1', 'sources': [
                         {'sourceId': 'document', 'text': 'Example.', 'sourceSyntax': 'plainText'}]}})
-                elif kind == 'event':
+                elif kind == 'frame':
                     transport.stop()
             server_thread = threading.Thread(target=server, daemon=True)
             server_thread.start()

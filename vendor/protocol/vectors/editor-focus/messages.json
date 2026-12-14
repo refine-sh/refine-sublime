@@ -1,0 +1,446 @@
+{
+  "cases": [
+    {
+      "id": "focus-claim",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "claim",
+          "revision": "example-revision"
+        }
+      }
+    },
+    {
+      "id": "focus-claim-without-activation",
+      "activated": false,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "claim",
+          "revision": "example-revision"
+        }
+      }
+    },
+    {
+      "id": "focus-claim-missing-field",
+      "activated": true,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "claim"
+        }
+      }
+    },
+    {
+      "id": "focus-confirm",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "confirm",
+          "revision": "example-revision",
+          "challengeId": "example-challengeId",
+          "reservedCommandId": "example-reservedCommandId"
+        }
+      }
+    },
+    {
+      "id": "focus-confirm-without-activation",
+      "activated": false,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "confirm",
+          "revision": "example-revision",
+          "challengeId": "example-challengeId",
+          "reservedCommandId": "example-reservedCommandId"
+        }
+      }
+    },
+    {
+      "id": "focus-confirm-missing-field",
+      "activated": true,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "confirm",
+          "challengeId": "example-challengeId",
+          "reservedCommandId": "example-reservedCommandId"
+        }
+      }
+    },
+    {
+      "id": "focus-release",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "release"
+        }
+      }
+    },
+    {
+      "id": "focus-release-without-activation",
+      "activated": false,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "release"
+        }
+      }
+    },
+    {
+      "id": "focus-withdraw",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "withdraw",
+          "reservedCommandId": "example-reservedCommandId"
+        }
+      }
+    },
+    {
+      "id": "focus-withdraw-without-activation",
+      "activated": false,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "withdraw",
+          "reservedCommandId": "example-reservedCommandId"
+        }
+      }
+    },
+    {
+      "id": "focus-withdraw-missing-field",
+      "activated": true,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "withdraw"
+        }
+      }
+    },
+    {
+      "id": "focus-release-with-stale-revision",
+      "activated": true,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "release",
+          "revision": "r"
+        }
+      }
+    },
+    {
+      "id": "focus-confirm-reused-id",
+      "activated": true,
+      "valid": false,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "confirm",
+          "revision": "r",
+          "challengeId": "c",
+          "reservedCommandId": "x"
+        }
+      }
+    },
+    {
+      "id": "focus-automatic-confirm",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "command",
+        "sequence": 1,
+        "id": "x",
+        "command": {
+          "type": "editorFocus",
+          "visitId": "visit",
+          "phase": "confirm",
+          "revision": "r",
+          "challengeId": "c"
+        }
+      }
+    },
+    {
+      "id": "focus-challenge",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "challenge",
+          "revision": "example-revision",
+          "challengeId": "example-challengeId"
+        }
+      }
+    },
+    {
+      "id": "focus-challenge-without-activation",
+      "activated": false,
+      "valid": false,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "challenge",
+          "revision": "example-revision",
+          "challengeId": "example-challengeId"
+        }
+      }
+    },
+    {
+      "id": "focus-challenge-missing-field",
+      "activated": true,
+      "valid": false,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "challenge",
+          "challengeId": "example-challengeId"
+        }
+      }
+    },
+    {
+      "id": "focus-granted",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "granted",
+          "revision": "example-revision",
+          "grantId": "example-grantId"
+        }
+      }
+    },
+    {
+      "id": "focus-granted-without-activation",
+      "activated": false,
+      "valid": false,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "granted",
+          "revision": "example-revision",
+          "grantId": "example-grantId"
+        }
+      }
+    },
+    {
+      "id": "focus-granted-missing-field",
+      "activated": true,
+      "valid": false,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "granted",
+          "grantId": "example-grantId"
+        }
+      }
+    },
+    {
+      "id": "focus-revoked",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "revoked",
+          "grantId": "example-grantId"
+        }
+      }
+    },
+    {
+      "id": "focus-revoked-without-activation",
+      "activated": false,
+      "valid": false,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "revoked",
+          "grantId": "example-grantId"
+        }
+      }
+    },
+    {
+      "id": "focus-interrupted",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "interrupted",
+          "grantId": "example-grantId",
+          "requestId": "example-requestId",
+          "checkId": "example-checkId"
+        }
+      }
+    },
+    {
+      "id": "focus-interrupted-without-activation",
+      "activated": false,
+      "valid": false,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "interrupted",
+          "grantId": "example-grantId",
+          "requestId": "example-requestId",
+          "checkId": "example-checkId"
+        }
+      }
+    },
+    {
+      "id": "focus-unidentified-interruption",
+      "activated": true,
+      "valid": false,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "interrupted"
+        }
+      }
+    },
+    {
+      "id": "focus-manual-interruption",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "interrupted",
+          "requestId": "manual"
+        }
+      }
+    },
+    {
+      "id": "focus-early-revocation",
+      "activated": true,
+      "valid": true,
+      "message": {
+        "type": "event",
+        "sequence": 1,
+        "epoch": "x",
+        "event": {
+          "type": "checkFocus",
+          "visitId": "visit",
+          "phase": "revoked"
+        }
+      }
+    }
+  ]
+}

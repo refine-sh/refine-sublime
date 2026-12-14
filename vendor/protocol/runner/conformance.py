@@ -23,6 +23,7 @@ MAX_FRAME_BYTES = 8_388_608
 MAX_SOURCE_BYTES = 1_048_576
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 PROTOCOL = {"major": 1, "minor": 0}
+EDITOR_FOCUS_CAPABILITY = "com.runjuu.refine.editor-focus.v1"
 CHECK_DIAGNOSTICS_CAPABILITY = "com.runjuu.refine.check-diagnostics.v1"
 WAVY_UNDERLINE_HIGHLIGHT_CAPABILITY = "com.runjuu.refine.wavy-underline-highlight.v1"
 EXCLUDED_ROOTS = {".git", "__pycache__"}
@@ -963,6 +964,7 @@ def verify_state_vector(
                     if message["epoch"] != welcome["serverEpoch"]:
                         raise ConformanceError("state", "%s event epoch differs from welcome" % vector["id"])
             validate_semantics(message, published)
+            validate_editor_focus(message, welcome)
             if message.get("type") == "command":
                 command = message["command"]
                 snapshot = None
@@ -1124,6 +1126,10 @@ def verify_manifest(root: Path) -> Mapping[str, Any]:
             sorted((root / "vectors" / "check-diagnostics").glob("*.json")),
             "check diagnostics",
         ),
+        "editorFocusCaseIds": case_inventory(
+            sorted((root / "vectors" / "editor-focus").glob("*.json")),
+            "editor focus",
+        ),
         "wavyUnderlineHighlightCaseIds": case_inventory(
             sorted((root / "vectors" / "wavy-underline-highlight").glob("*.json")),
             "wavy underline highlight",
@@ -1265,6 +1271,35 @@ def base_highlight_view(
     return view
 
 
+def validate_editor_focus(message: Mapping[str, Any], welcome: Optional[Mapping[str, Any]]) -> None:
+    payload = message.get("command", message.get("event", {}))
+    kind = payload.get("type")
+    enabled = welcome is not None and EDITOR_FOCUS_CAPABILITY in welcome["capabilities"]
+    if kind in ("editorFocus", "checkFocus") and not enabled:
+        raise ConformanceError("editor-focus", "focus messages require activation")
+    if kind in ("requestCheck", "performAction", "presentationContentReplaced"):
+        if ("grantId" in payload) != enabled:
+            raise ConformanceError("editor-focus", "grantId must match activation")
+    if kind == "editorFocus" and "reservedCommandId" in payload and payload["reservedCommandId"] == message.get("id"):
+        raise ConformanceError("editor-focus", "a reservation needs a distinct future request ID")
+
+
+def verify_editor_focus_vectors(root: Path, store: SchemaStore) -> int:
+    cases = load_json(root / "vectors/editor-focus/messages.json")["cases"]
+    for case in cases:
+        message = case["message"]
+        welcome = {"capabilities": [EDITOR_FOCUS_CAPABILITY] if case["activated"] else []}
+        try:
+            validate_with_schema(message, "schema/envelope.schema.json", store)
+            validate_editor_focus(message, welcome)
+            valid = True
+        except ConformanceError:
+            valid = False
+        if valid != case["valid"]:
+            raise ConformanceError("editor-focus", "unexpected result for %s" % case["id"])
+    return len(cases)
+
+
 def verify_wavy_underline_highlight_vectors(root: Path, store: SchemaStore) -> int:
     cases = load_json(root / "vectors/wavy-underline-highlight/appearances.json")["cases"]
     for case in cases:
@@ -1299,6 +1334,7 @@ def verify(root: Path) -> Mapping[str, Any]:
     published = published_capability_ids(root, store)
     verify_shortcut_vectors(root, store)
     check_diagnostics = verify_check_diagnostic_vectors(root, store)
+    editor_focus = verify_editor_focus_vectors(root, store)
     wavy_underline_highlight = verify_wavy_underline_highlight_vectors(root, store)
     positive, negative = verify_json_vectors(root, store, published)
     frames = verify_frame_vectors(root, store, published)
@@ -1312,6 +1348,7 @@ def verify(root: Path) -> Mapping[str, Any]:
         "jsonPositive": positive,
         "jsonNegative": negative,
         "frameVectors": frames,
+        "editorFocusVectors": editor_focus,
         "checkDiagnosticVectors": check_diagnostics,
         "wavyUnderlineHighlightVectors": wavy_underline_highlight,
         "stateVectors": states,

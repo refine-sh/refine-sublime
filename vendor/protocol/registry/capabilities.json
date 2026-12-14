@@ -30,6 +30,11 @@
       "id": "com.runjuu.refine.wavy-underline-highlight.v1",
       "specification": "spec/wavy-underline-highlight-v1.md",
       "digest": "6f0ff750e64081edfb9a2c1fe8d584b1c540912c553b4be11d797e6caf6ae724"
+    },
+    {
+      "id": "com.runjuu.refine.editor-focus.v1",
+      "specification": "spec/editor-focus-v1.md",
+      "digest": "f0204179af3c269cb1ee665f5bf6b8ffdbbe924f85f2b558b3b9d679670ac4d9"
     }
   ]
 }

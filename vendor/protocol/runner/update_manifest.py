@@ -73,6 +73,7 @@ def main() -> None:
         "jsonNegativeCaseIds": case_ids(sorted((ROOT / "vectors" / "json" / "negative").glob("*.json"))),
         "frameCaseIds": case_ids(sorted((ROOT / "vectors" / "frames").glob("*.json"))),
         "checkDiagnosticCaseIds": case_ids(sorted((ROOT / "vectors" / "check-diagnostics").glob("*.json"))),
+        "editorFocusCaseIds": case_ids(sorted((ROOT / "vectors" / "editor-focus").glob("*.json"))),
         "wavyUnderlineHighlightCaseIds": case_ids(sorted((ROOT / "vectors" / "wavy-underline-highlight").glob("*.json"))),
         "stateScenarioIds": [
         json.loads(path.read_text(encoding="utf-8"))["id"]

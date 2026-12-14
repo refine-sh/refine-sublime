@@ -1,16 +1,16 @@
 {
   "repository": "https://github.com/refine-sh/refine-protocol",
-  "commit": "3144a2827e14cc61da03a34afe7ed5a23359160d",
+  "commit": "a49ec9a9becda39b9b5c51ddff20f55387d4f919",
   "files": {
-    "upstream-manifest.json": "e24aa623e73c80dece31d9de9cd09b9e0de7d4a20851b8cc2a71de89797647fc",
+    "upstream-manifest.json": "63eb1071fb7993b9e124206590a0ef30e622774ffad030d6da3a6a0a0e2570a5",
     "LICENSE": "f59f35a3441f9cbcfc514af638d7091bcf1610a7a25bc10a5845c02f9b2a68f1",
-    "runner/update_manifest.py": "9da857c91b667ef6ae39bfe044691c9b4ecdbe42bc243c436668ddadd24d6b99",
+    "runner/update_manifest.py": "efb9c11d77a9dc844aab0e274e4ee93cb09d12547ab7c84a27673fee084c8de8",
     "runner/README.md": "542fe93fa3d65677f5d81f9887e63aa37a136e98e152de16b471977b97d55f3a",
-    "runner/conformance.py": "bca74b8a168795d10257106fda09acc80a944ff88d40e6ea2c436f9e4242602d",
+    "runner/conformance.py": "23bc0f7fa910646adb968f0e3ba1b64af766c94405d90c306b8c877e5f023f79",
     "spec/suggestion-shortcuts-v1.md": "99bdf4b7831f48026ff15726485c077094870f097b0e5457bb68f8f80feea4d5",
     "spec/suggestion-shortcuts-v2.md": "de63940ca66ab7f2f2d0add45928396aeab084b2df9be47c8e7703fb2799ea08",
     "spec/protocol.md": "797021e01ea1619b201a1e35599cc9bf329a879edf47df886d05dd2ead55ff2c",
-    "schema/command.schema.json": "b27ce22b1cfbebefec11ba25a33ad3bc1cccfdef8e3a4833b4c59cab0d173ce7",
+    "schema/command.schema.json": "5b61841e8e4e19f0a8b0e82864be79942e12b6fab5956e3fc57866c4cd344fad",
     "schema/envelope.schema.json": "ce4a84c098d45fb2b43ab8e45c79e6be7484aee0adff7a3bc916e65c3848bbdd",
     "schema/shared.schema.json": "67c11fa690726b1f0ecca9e4f031b0eede771127689381bef4fee6722486eb70",
     "schema/suggestion-shortcuts-v2.schema.json": "10b58d0d814e824338d75c3bffa32b789207867e90bb14447c56ee4c2b702156",
@@ -18,9 +18,9 @@
     "schema/handshake.schema.json": "376a137330eda2b8a78abd5d4b6a065828b62163599652c658219beda72e74af",
     "schema/suggestion-shortcuts.schema.json": "09904751470a69cdc6f633720a047a9bbb78ce3edf410a83e07e213d0d8d05cb",
     "schema/endpoint-descriptor.schema.json": "b6474f39e07e56adc9163d3a4656bd48e72ced12b2e9e1146411f8666c315381",
-    "schema/event.schema.json": "89a4360f05b49f544ead693ccc0b5e18bfaa62638176f658c5443b1c11833484",
-    "registry/capabilities.json": "bdb5de898ca909dbec8d1b43a8d42aececb080c0c7b95c9116833dfb67817406",
-    "registry/README.md": "4686a0a2542d1f5b574da74fd2ddf6679e00a8379d94316f1c1d877f11fc84b7",
+    "schema/event.schema.json": "6f1f7c8cdb42c0a71bba7223d5c40d562ea2afaca1584632a7674171a2b666b3",
+    "registry/capabilities.json": "eba299a48ee2e67cce5ea0749b5e5ac36041c106e472f3dd9c121cfcc1e94d48",
+    "registry/README.md": "5838621bd2fcf15767586221a00a3ad6ab9584f32dbc8a4f3653ddf869137c37",
     "vectors/frames/framing.json": "4320f5c6fffd907d3e3e78f451c4ce2d832a95be15249a1f6b7f0acc4c623126",
     "vectors/state/modifier-gestures.json": "ce0dccbaf7708682afdd6c317d62b4d4504da9f54ef96c48ad07737d7f2cf221",
     "vectors/state/sequence-exhaustion.json": "68faa3ac1cf81f5b53df052a5f3c7badf94f571fe87749da5906301ba4264154",
@@ -55,6 +55,9 @@
     "vectors/check-diagnostics/presentations.json": "9fc744630ac1989cade5249dfaf080c498c91157de59a7f7b4f4ef7da35a9fc1",
     "vectors/state/check-diagnostics.json": "c71c045eb2d5e552c5436c600f701a374a41e98718beb157b5dcce8520448687",
     "vectors/state/wavy-underline-highlight.json": "f0bce1584127ad46be581f21b53a7b5ac5c4a6069375545104177aa723ccfb15",
-    "vectors/wavy-underline-highlight/appearances.json": "7932c61817ce5804e72894298b7bfe16672d50f7f7cf841cedc4f74a00136789"
+    "vectors/wavy-underline-highlight/appearances.json": "7932c61817ce5804e72894298b7bfe16672d50f7f7cf841cedc4f74a00136789",
+    "schema/editor-focus.schema.json": "4d7e7b2b6ba65d10f94ac826a2d77dbe8f140b4effd77e49008e2cc0fb46fa5a",
+    "spec/editor-focus-v1.md": "f0204179af3c269cb1ee665f5bf6b8ffdbbe924f85f2b558b3b9d679670ac4d9",
+    "vectors/editor-focus/messages.json": "e47fc88c4e8b85799a56f0a2f988470d403b6a87d0ccce760848b4d2aa99965e"
   }
 }

@@ -15,7 +15,8 @@ from .validation import (ConformanceError, SchemaStore, MAX_FRAME_BYTES,
 from .shortcuts import MODIFIER_BRIDGE, CAPABILITIES as SHORTCUT_CAPABILITIES, V1, V2, validate_presentation_shortcuts
 
 WAVY_UNDERLINE = 'com.runjuu.refine.wavy-underline-highlight.v1'
-CAPABILITIES = SHORTCUT_CAPABILITIES + [WAVY_UNDERLINE]
+EDITOR_FOCUS = 'com.runjuu.refine.editor-focus.v1'
+CAPABILITIES = SHORTCUT_CAPABILITIES + [WAVY_UNDERLINE, EDITOR_FOCUS]
 
 PROTOCOL = {"major": 1, "minor": 0}
 DESCRIPTOR = Path.home() / "Library/Application Support/com.runjuu.refine/Integrations/endpoint.json"
@@ -30,6 +31,17 @@ def validate(value, schema, store):
     validate_portable_value(value)
     validate_with_schema(value, schema, store)
     validate_semantics(value, CAPABILITIES, schema)
+
+
+def validate_focus(payload, capabilities):
+    kind = payload['type']
+    activated = EDITOR_FOCUS in capabilities
+    if kind in ('editorFocus', 'checkFocus') and not activated:
+        raise ConformanceError('capability', 'Unnegotiated editor focus')
+    if kind in ('requestCheck', 'performAction') and ('grantId' in payload) != activated:
+        raise ConformanceError('capability', 'Grant must match editor focus negotiation')
+    if kind == 'presentationContentReplaced' and 'grantId' in payload and not activated:
+        raise ConformanceError('capability', 'Unnegotiated editor focus grant')
 
 
 def base_highlight_style(envelope, capabilities):
@@ -153,6 +165,9 @@ class Connection:
 
     def send_envelope(self, envelope):
         validate(envelope, 'schema/envelope.schema.json#/$defs/commandEnvelope', self.store)
+        validate_focus(envelope['command'], self.capabilities)
+        if envelope['command'].get('reservedCommandId') == envelope['id']:
+            raise ConformanceError('reservation', 'The reservation must use a separate command ID')
         if envelope['command']['type'] == 'setModifierShortcutOwner' and MODIFIER_BRIDGE not in self.capabilities:
             raise ConformanceError('capability', 'Unnegotiated modifier bridge command')
         if envelope['sequence'] != self.command_sequence:
@@ -165,6 +180,7 @@ class Connection:
     def receive(self):
         envelope = receive_frame(self.socket)
         validate(base_highlight_style(envelope, self.capabilities), 'schema/envelope.schema.json#/$defs/eventEnvelope', self.store)
+        validate_focus(envelope['event'], self.capabilities)
         if envelope['epoch'] != self.epoch or envelope['sequence'] != self.event_sequence:
             raise ConformanceError('sequence', 'Invalid event epoch or sequence')
         if envelope['event']['type'] in ('modifierShortcutAvailability', 'modifierShortcutPressed') and MODIFIER_BRIDGE not in self.capabilities:
@@ -186,7 +202,8 @@ def make_store(loader=None):
     root = Path(__file__).resolve().parent.parent / 'vendor/protocol'
     store = SchemaStore(root)
     if loader:
-        for name in ('shared', 'command', 'event', 'handshake', 'envelope', 'endpoint-descriptor', 'suggestion-shortcuts', 'suggestion-shortcuts-v2'):
+        for name in ('shared', 'command', 'event', 'handshake', 'envelope', 'endpoint-descriptor',
+                     'suggestion-shortcuts', 'suggestion-shortcuts-v2', 'editor-focus'):
             path = 'schema/' + name + '.schema.json'
             store.documents[path] = json.loads(loader('vendor/protocol/' + path))
     return store

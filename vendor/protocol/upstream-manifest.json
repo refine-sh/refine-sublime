@@ -5,9 +5,9 @@
     "major": 1,
     "minor": 0
   },
-  "artifactDigest": "a84303cb0ba9ed8bbb144eea2499e65cb100a10e05e53e5209c0a616706bd35c",
-  "baseArtifactDigest": "2c4b8615b2f87d7729da40af4deed68eebf8d8504bc7231bdc19bccecbcbe759",
-  "capabilityRegistryDigest": "bdb5de898ca909dbec8d1b43a8d42aececb080c0c7b95c9116833dfb67817406",
+  "artifactDigest": "0bd5353cada65d3d0bcb320a9b0e6bd32cf5add048c958a223efff18571c3484",
+  "baseArtifactDigest": "9b473e83b1960ff12aca35c99fb109718af4e827fde6627575c2749bf12bdb0b",
+  "capabilityRegistryDigest": "eba299a48ee2e67cce5ea0749b5e5ac36041c106e472f3dd9c121cfcc1e94d48",
   "jsonPositiveCaseIds": [
     "command-open-document",
     "command-replace-document-two-sources",
@@ -266,6 +266,35 @@
     "distinct-128-issues",
     "distinct-129-issues"
   ],
+  "editorFocusCaseIds": [
+    "focus-claim",
+    "focus-claim-without-activation",
+    "focus-claim-missing-field",
+    "focus-confirm",
+    "focus-confirm-without-activation",
+    "focus-confirm-missing-field",
+    "focus-release",
+    "focus-release-without-activation",
+    "focus-withdraw",
+    "focus-withdraw-without-activation",
+    "focus-withdraw-missing-field",
+    "focus-release-with-stale-revision",
+    "focus-confirm-reused-id",
+    "focus-automatic-confirm",
+    "focus-challenge",
+    "focus-challenge-without-activation",
+    "focus-challenge-missing-field",
+    "focus-granted",
+    "focus-granted-without-activation",
+    "focus-granted-missing-field",
+    "focus-revoked",
+    "focus-revoked-without-activation",
+    "focus-interrupted",
+    "focus-interrupted-without-activation",
+    "focus-unidentified-interruption",
+    "focus-manual-interruption",
+    "focus-early-revocation"
+  ],
   "wavyUnderlineHighlightCaseIds": [
     "activated-wavy-underline",
     "activated-underline",
@@ -377,12 +406,12 @@
     },
     {
       "path": "registry/README.md",
-      "sha256": "4686a0a2542d1f5b574da74fd2ddf6679e00a8379d94316f1c1d877f11fc84b7",
+      "sha256": "5838621bd2fcf15767586221a00a3ad6ab9584f32dbc8a4f3653ddf869137c37",
       "kind": "registry"
     },
     {
       "path": "registry/capabilities.json",
-      "sha256": "bdb5de898ca909dbec8d1b43a8d42aececb080c0c7b95c9116833dfb67817406",
+      "sha256": "eba299a48ee2e67cce5ea0749b5e5ac36041c106e472f3dd9c121cfcc1e94d48",
       "kind": "registry"
     },
     {
@@ -392,12 +421,12 @@
     },
     {
       "path": "runner/conformance.py",
-      "sha256": "bca74b8a168795d10257106fda09acc80a944ff88d40e6ea2c436f9e4242602d",
+      "sha256": "23bc0f7fa910646adb968f0e3ba1b64af766c94405d90c306b8c877e5f023f79",
       "kind": "runner"
     },
     {
       "path": "runner/update_manifest.py",
-      "sha256": "9da857c91b667ef6ae39bfe044691c9b4ecdbe42bc243c436668ddadd24d6b99",
+      "sha256": "efb9c11d77a9dc844aab0e274e4ee93cb09d12547ab7c84a27673fee084c8de8",
       "kind": "runner"
     },
     {
@@ -412,7 +441,12 @@
     },
     {
       "path": "schema/command.schema.json",
-      "sha256": "b27ce22b1cfbebefec11ba25a33ad3bc1cccfdef8e3a4833b4c59cab0d173ce7",
+      "sha256": "5b61841e8e4e19f0a8b0e82864be79942e12b6fab5956e3fc57866c4cd344fad",
+      "kind": "schema"
+    },
+    {
+      "path": "schema/editor-focus.schema.json",
+      "sha256": "4d7e7b2b6ba65d10f94ac826a2d77dbe8f140b4effd77e49008e2cc0fb46fa5a",
       "kind": "schema"
     },
     {
@@ -427,7 +461,7 @@
     },
     {
       "path": "schema/event.schema.json",
-      "sha256": "89a4360f05b49f544ead693ccc0b5e18bfaa62638176f658c5443b1c11833484",
+      "sha256": "6f1f7c8cdb42c0a71bba7223d5c40d562ea2afaca1584632a7674171a2b666b3",
       "kind": "schema"
     },
     {
@@ -458,6 +492,11 @@
     {
       "path": "spec/check-diagnostics-v1.md",
       "sha256": "eeb884fb1c9b9c668bef2fca876851d1d01320617f2503c8ee5e32e9abb9bc30",
+      "kind": "spec"
+    },
+    {
+      "path": "spec/editor-focus-v1.md",
+      "sha256": "f0204179af3c269cb1ee665f5bf6b8ffdbbe924f85f2b558b3b9d679670ac4d9",
       "kind": "spec"
     },
     {
@@ -501,6 +540,11 @@
       "kind": "documentation"
     },
     {
+      "path": "tests/test_editor_focus.py",
+      "sha256": "7fe160a9468cf2237b20fe14964948380a730b237be7218b531e17de26fec21d",
+      "kind": "documentation"
+    },
+    {
       "path": "tests/test_public_seam.py",
       "sha256": "ded519a6ff772683a057c96ff352f7feb4fc3f6db2b6a8c9872a7960b0f08ba6",
       "kind": "documentation"
@@ -518,6 +562,11 @@
     {
       "path": "vectors/check-diagnostics/presentations.json",
       "sha256": "9fc744630ac1989cade5249dfaf080c498c91157de59a7f7b4f4ef7da35a9fc1",
+      "kind": "vectors"
+    },
+    {
+      "path": "vectors/editor-focus/messages.json",
+      "sha256": "e47fc88c4e8b85799a56f0a2f988470d403b6a87d0ccce760848b4d2aa99965e",
       "kind": "vectors"
     },
     {

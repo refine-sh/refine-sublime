@@ -88,9 +88,11 @@ For an immediate check, open the Command Palette and run **Refine: Check
 Writing**. Select a single passage to check, or clear the selection to check the
 whole document. Multiple selections are not supported.
 
-Only the active Markdown or plain-text document is checked. Switching documents
-moves writing checks to the new document. The plugin does not check an entire
-project in the background.
+With editor focus support in Refine, checks pause when you leave the Markdown
+or plain-text editor, including when you open Find or the Command Palette.
+Return to the editor to resume automatic checks. Run an interrupted manual
+check again if you still want it. Older versions can check in the background.
+Update both Refine and the plugin to limit checks to the focused editor.
 
 ## Keyboard shortcuts
 

@@ -89,6 +89,22 @@ class EditorFocusTests(unittest.TestCase):
         self.assertEqual(self.commands[-1]['type'], 'requestCheck')
         self.assertEqual(self.transport.command_ids[-1], reserved)
 
+    def test_reconnect_rejects_focus_downgrade_before_sending_text(self):
+        self.session.receive('disconnected', 'offline')
+        for resumed in (False, True):
+            with self.subTest(resumed=resumed):
+                self.commands.clear()
+                self.transport.disconnected = False
+                self.session.receive('connected', {'runResumed': resumed, 'capabilities': []})
+                self.assertEqual(self.commands, [])
+                self.assertTrue(self.transport.disconnected)
+                self.session.receive('disconnected', 'offline')
+        self.connect()
+        self.accept()
+        self.grant()
+        self.session.check()
+        self.assertEqual(self.commands[-1]['grantId'], 'grant')
+
     def test_changed_selection_withdraws_instead_of_broadening_scope(self):
         self.view.selection = Selection([Region(0, 1)])
         self.session.check()

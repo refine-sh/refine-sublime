@@ -23,12 +23,21 @@ class Selection(list):
 sublime = types.ModuleType('sublime')
 sublime.Region = Region
 sublime.scheduled = []
+sublime.package_settings = {}
+sublime.user_resources = {}
 sublime.set_timeout = lambda fn, delay=0: sublime.scheduled.append(fn)
 sublime.status_message = lambda message: None
+sublime.load_settings = lambda name: sublime.package_settings.get(name, {})
+sublime.decode_value = json.loads
+def _load_resource(path):
+    if path in sublime.user_resources:
+        return sublime.user_resources[path]
+    raise OSError(path)
+sublime.load_resource = _load_resource
 for index, name in enumerate(('DRAW_NO_OUTLINE', 'DRAW_NO_FILL', 'DRAW_STIPPLED_UNDERLINE', 'DRAW_SOLID_UNDERLINE', 'DRAW_EMPTY', 'HIDE_ON_MOUSE_MOVE_AWAY', 'DRAW_SQUIGGLY_UNDERLINE')):
     setattr(sublime, name, 1 << index)
 sys.modules['sublime'] = sublime
-from refine.editor import Session
+from refine.editor import Session, syntax_for
 from refine.presentation import card
 
 
@@ -62,7 +71,9 @@ class View:
         self.session = None
         self.replace_count = 0
         self.region_flags = {}
-    def settings(self): return {}
+        self.region_annotations = {}
+        self.view_settings = {}
+    def settings(self): return self.view_settings
     def match_selector(self, point, selector): return selector == 'text.plain'
     def id(self): return 1
     def buffer_id(self): return 1
@@ -70,10 +81,14 @@ class View:
     def size(self): return len(self.text)
     def substr(self, region): return self.text[region.begin():region.end()]
     def change_count(self): return self.count
-    def erase_regions(self, key): self.regions.pop(key, None)
+    def erase_regions(self, key):
+        self.regions.pop(key, None)
+        self.region_annotations.pop(key, None)
     def add_regions(self, key, regions, scope='', icon='', flags=0, **kwargs):
         self.regions[key] = regions
         self.region_flags[key] = flags
+        if 'annotations' in kwargs:
+            self.region_annotations[key] = kwargs['annotations']
     def set_status(self, key, value): self.statuses[key] = value
     def erase_status(self, key): self.statuses.pop(key, None)
     def sel(self): return self.selection
@@ -110,6 +125,8 @@ class View:
 class EditorTests(unittest.TestCase):
     def setUp(self):
         sublime.scheduled.clear()
+        sublime.package_settings.clear()
+        sublime.user_resources.clear()
         self.view = View()
         self.session = Session(self.view, None, FakeTransport)
         self.view.session = self.session
@@ -413,3 +430,27 @@ class EditorTests(unittest.TestCase):
         self.assertNotIn('<script>', html)
         self.assertIn('&lt;script&gt;', html)
         self.assertIn('&lt;a·href=', html)
+
+    def test_unbound_regular_shortcuts_stay_quiet_without_fake_tips_or_unsupported_labels(self):
+        self.assertEqual(self.session.shortcuts.keys, {'apply': None, 'dismiss': None})
+        self.assertEqual(self.session.shortcuts.unbound, {'apply', 'dismiss'})
+        self.assertEqual(self.session.shortcuts.messages, [])
+        self.assertIn('refine.active', self.view.regions)
+        self.assertNotIn('refine.tip', self.view.regions)
+        self.assertNotIn('to apply', self.view.statuses['refine'])
+        self.assertNotIn('unsupported', self.view.statuses['refine'])
+        html = card(self.content['suggestions'][0], self.content, '', self.session.shortcuts)
+        self.assertIn('>Apply</a>', html)
+        self.assertIn('>Dismiss</a>', html)
+        self.assertNotIn('(tab)', html.lower())
+        self.assertNotIn('unsupported', html)
+
+    def test_package_settings_and_view_override_control_syntax_for(self):
+        self.assertEqual(syntax_for(self.view), 'plainText')
+        sublime.package_settings['Refine.sublime-settings'] = {'refine_enabled': False}
+        self.assertIsNone(syntax_for(self.view))
+        self.view.view_settings['refine_enabled'] = True
+        self.assertEqual(syntax_for(self.view), 'plainText')
+        sublime.package_settings['Refine.sublime-settings'] = {'refine_enabled': True}
+        self.view.view_settings['refine_enabled'] = False
+        self.assertIsNone(syntax_for(self.view))

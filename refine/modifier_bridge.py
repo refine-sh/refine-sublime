@@ -91,8 +91,13 @@ class ModifierBridge:
     def rebuild_shortcuts(self):
         session = self.session
         if session.content and session.shortcuts:
-            session.shortcuts = Shortcuts(session.content['interaction']['quickApply'],
-                                          session.capabilities, self.available, self.monitor_available)
+            session.shortcuts = Shortcuts(
+                session.content['interaction']['quickApply'],
+                session.capabilities,
+                self.available,
+                self.monitor_available,
+                session.bound_shortcut_keys(),
+            )
 
     def set_available(self, available):
         if self.available == available and self.monitor_available == available:

@@ -167,14 +167,38 @@ class ModifierBridgeTests(unittest.TestCase):
         self.assertTrue(self.bridge.available)
 
     def test_regular_escape_works_while_native_apply_is_pending(self):
+        import json
+        test_editor.sublime.user_resources['Packages/User/Default (OSX).sublime-keymap'] = json.dumps([{
+            'keys': ['escape'],
+            'command': 'refine_shortcut',
+            'args': {'key': 'escape'},
+            'context': [{'key': 'refine_shortcut', 'operand': 'escape'}],
+        }])
         quick = self.content['interaction']['quickApply']
         quick['dismissShortcut'] = {'kind': 'keyCombination', 'code': 'Escape', 'key': 'Escape', 'modifiers': [], 'label': 'Esc'}
-        self.session.shortcuts = Shortcuts(quick, self.session.capabilities)
+        self.session.shortcuts = Shortcuts(quick, self.session.capabilities, bound_keys=self.session.bound_shortcut_keys())
         self.session.render()
         self.assertIsNone(self.session.shortcuts.keys['apply'])
         self.assertEqual(self.session.shortcuts.keys['dismiss'], 'escape')
+        self.assertNotIn('refine.tip', self.view.regions)
         self.session.perform_shortcut('escape')
         self.assertIsNone(self.session.activation.active)
+
+    def test_armed_native_apply_with_unbound_escape_shows_only_apply_tip_and_label(self):
+        quick = self.content['interaction']['quickApply']
+        quick['dismissShortcut'] = {'kind': 'keyCombination', 'code': 'Escape', 'key': 'Escape', 'modifiers': [], 'label': 'Esc'}
+        self.session.shortcuts = Shortcuts(quick, self.session.capabilities)
+        self.arm()
+        self.assertEqual(self.session.shortcuts.keys, {'apply': 'ShiftLeft', 'dismiss': None})
+        self.assertEqual(self.session.shortcuts.unbound, {'dismiss'})
+        self.assertEqual(self.session.shortcuts.messages, [])
+        self.assertEqual(self.view.region_annotations['refine.tip'], ['<body>Left Shift to apply</body>'])
+        self.session.show(self.content['suggestions'][0]['id'])
+        self.arm()
+        self.assertIn('>Apply (Left Shift)</a>', self.view.popup)
+        self.assertIn('>Dismiss</a>', self.view.popup)
+        self.assertNotIn('Esc', self.view.popup)
+        self.assertNotIn('unsupported', self.view.popup)
 
     def test_monitor_status_survives_invalidation_but_not_reconnect(self):
         self.arm()

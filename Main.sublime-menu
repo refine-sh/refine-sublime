@@ -1,0 +1,35 @@
+[
+  {
+    "id": "preferences",
+    "caption": "Preferences",
+    "children": [
+      {
+        "id": "package-settings",
+        "caption": "Package Settings",
+        "children": [
+          {
+            "caption": "Refine",
+            "children": [
+              {
+                "caption": "Settings",
+                "command": "edit_settings",
+                "args": {
+                  "base_file": "${packages}/Refine/Refine.sublime-settings",
+                  "default": "{\n\t\"$0\"\n}\n"
+                }
+              },
+              {
+                "caption": "Example Key Bindings",
+                "command": "edit_settings",
+                "args": {
+                  "base_file": "${packages}/Refine/Example.sublime-keymap",
+                  "user_file": "${packages}/User/Default (${platform}).sublime-keymap"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

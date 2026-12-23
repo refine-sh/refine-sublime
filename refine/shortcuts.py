@@ -10,6 +10,9 @@ LEGACY_KEYS = {'tab': 'tab', 'escape': 'escape', 'return': 'enter', 'space': 'sp
                'delete': 'backspace', 'leftArrow': 'left', 'rightArrow': 'right',
                'upArrow': 'up', 'downArrow': 'down'}
 MODIFIERS = [('control', 'ctrl'), ('option', 'alt'), ('shift', 'shift'), ('command', 'super')]
+MODIFIER_ORDER = ('ctrl', 'alt', 'shift', 'super')
+MODIFIER_ALIASES = {'ctrl': 'ctrl', 'control': 'ctrl', 'alt': 'alt', 'option': 'alt',
+                    'shift': 'shift', 'super': 'super', 'command': 'super', 'primary': 'super'}
 SPECIAL = {'Tab': 'tab', 'Escape': 'escape', 'Enter': 'enter', 'Space': 'space',
            'Backspace': 'backspace', 'Delete': 'delete', 'Insert': 'insert',
            'ArrowLeft': 'left', 'ArrowRight': 'right', 'ArrowUp': 'up', 'ArrowDown': 'down',
@@ -20,6 +23,68 @@ SPECIAL = {'Tab': 'tab', 'Escape': 'escape', 'Enter': 'enter', 'Space': 'space',
 SPECIAL.update({'F' + str(i): 'f' + str(i) for i in range(1, 21)})
 SPECIAL.update({'Numpad' + str(i): 'keypad' + str(i) for i in range(10)})
 PRINTABLE = 'abcdefghijklmnopqrstuvwxyz0123456789,./;\'`-=[]\\'
+VALID_KEYS = set(SPECIAL.values()) | set(PRINTABLE) | set(LEGACY_KEYS.values())
+
+
+def normalize_sublime_key(token):
+    if not isinstance(token, str) or not token or any(ch.isspace() for ch in token):
+        return None
+    parts = token.split('+')
+    if any(not part for part in parts):
+        return None
+    raw_modifiers, base = parts[:-1], parts[-1]
+    if base not in VALID_KEYS:
+        return None
+    seen = set()
+    for modifier in raw_modifiers:
+        mapped = MODIFIER_ALIASES.get(modifier)
+        if mapped is None or mapped in seen:
+            return None
+        seen.add(mapped)
+    if base in PRINTABLE and not seen & {'ctrl', 'alt', 'super'}:
+        return None
+    ordered = [modifier for modifier in MODIFIER_ORDER if modifier in seen]
+    return '+'.join(ordered + [base])
+
+
+def _has_refine_shortcut_context(context, key):
+    if not isinstance(context, list):
+        return False
+    for clause in context:
+        if not isinstance(clause, dict):
+            continue
+        if clause.get('key') != 'refine_shortcut':
+            continue
+        if clause.get('operator', 'equal') not in ('equal', 0):
+            continue
+        if normalize_sublime_key(clause.get('operand')) == key:
+            return True
+    return False
+
+
+def parse_user_keymap_keys(entries):
+    bound = set()
+    if not isinstance(entries, list):
+        return bound
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        keys = entry.get('keys')
+        if not isinstance(keys, list) or len(keys) != 1:
+            continue
+        key = normalize_sublime_key(keys[0])
+        if key is None:
+            continue
+        command = entry.get('command')
+        context = entry.get('context')
+        has_context = _has_refine_shortcut_context(context, key)
+        args = entry.get('args')
+        arg_key = normalize_sublime_key(args.get('key')) if isinstance(args, dict) else None
+        if command == 'refine_shortcut' and has_context and arg_key == key:
+            bound.add(key)
+        elif key in bound and ((command == 'unbound' and (not context or has_context)) or not context):
+            bound.discard(key)
+    return bound
 
 
 def validate_binding(binding, store, v2=False):
@@ -64,7 +129,7 @@ def sublime_key(binding):
         key = value if len(value) == 1 and value in PRINTABLE else None
     if key is None:
         return None
-    return '+'.join([native for modifier, native in MODIFIERS if modifier in binding['modifiers']] + [key])
+    return normalize_sublime_key('+'.join([native for modifier, native in MODIFIERS if modifier in binding['modifiers']] + [key]))
 
 
 def conflicts(left, right):
@@ -93,20 +158,23 @@ def conflicts(left, right):
 
 
 class Shortcuts:
-    def __init__(self, quick, capabilities, native_available=False, native_monitor_available=None):
+    def __init__(self, quick, capabilities, native_available=False,
+                 native_monitor_available=None, bound_keys=()):
         self.keys = {}
         self.native_keys = {}
         self.pending = set()
         self.unavailable = set()
+        self.unbound = set()
         self.labels = {}
         self.messages = []
+        bound = {key for key in (normalize_sublime_key(token) for token in (bound_keys or ())) if key}
         negotiated = V1 in capabilities or V2 in capabilities
         bindings = {}
         for action in ('apply', 'dismiss'):
             if negotiated:
                 binding = quick[action + 'Shortcut']
                 bindings[action] = binding
-                key = sublime_key(binding)
+                key = None
                 if (MODIFIER_BRIDGE in capabilities and binding.get('kind', 'keyCombination') == 'keyCombination'
                         and binding['code'] in STANDALONE and not binding['modifiers']):
                     self.native_keys[action] = binding['code']
@@ -116,21 +184,37 @@ class Shortcuts:
                         self.unavailable.add(action)
                     else:
                         self.pending.add(action)
+                else:
+                    candidate = sublime_key(binding)
+                    if candidate is not None:
+                        if candidate in bound:
+                            key = candidate
+                        else:
+                            self.unbound.add(action)
                 self.labels[action] = binding['label']
             else:
                 legacy = quick[action + 'Key']
-                key = LEGACY_KEYS.get(legacy)
+                candidate = LEGACY_KEYS.get(legacy)
+                key = None
+                if candidate is not None:
+                    if candidate in bound:
+                        key = candidate
+                    else:
+                        self.unbound.add(action)
                 self.labels[action] = legacy
             self.keys[action] = key
             if action in self.unavailable:
                 self.messages.append('{}: {} (keyboard monitoring unavailable in Refine)'.format(action.title(), self.labels[action]))
-            elif key is None and action not in self.pending:
+            elif key is None and action not in self.pending and action not in self.unbound:
                 self.messages.append('{}: {} (unsupported)'.format(action.title(), self.labels[action]))
-        self.has_conflict = (negotiated and conflicts(bindings['apply'], bindings['dismiss'])) or (
+        legacy_conflict = (not negotiated and LEGACY_KEYS.get(quick['applyKey']) is not None
+                           and LEGACY_KEYS.get(quick['applyKey']) == LEGACY_KEYS.get(quick['dismissKey']))
+        self.has_conflict = (negotiated and conflicts(bindings['apply'], bindings['dismiss'])) or legacy_conflict or (
             self.keys['apply'] is not None and self.keys['apply'] == self.keys['dismiss'])
         if self.has_conflict:
             self.pending.clear()
             self.unavailable.clear()
+            self.unbound.clear()
             self.native_keys = {}
             self.keys = {'apply': None, 'dismiss': None}
             self.messages = ['Apply and Dismiss shortcuts conflict. Choose different shortcuts in Refine.']

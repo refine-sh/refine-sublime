@@ -8,5 +8,21 @@
   {"caption": "Refine: Explain Suggestion", "command": "refine_action", "args": {"kind": "explain"}},
   {"caption": "Refine: Report Suggestion", "command": "refine_action", "args": {"kind": "report"}},
   {"caption": "Refine: Connection Status", "command": "refine_status"},
-  {"caption": "Refine: Reconnect", "command": "refine_reconnect"}
+  {"caption": "Refine: Reconnect", "command": "refine_reconnect"},
+  {
+    "caption": "Preferences: Refine Settings",
+    "command": "edit_settings",
+    "args": {
+      "base_file": "${packages}/Refine/Refine.sublime-settings",
+      "default": "{\n\t\"$0\"\n}\n"
+    }
+  },
+  {
+    "caption": "Preferences: Refine Example Key Bindings",
+    "command": "edit_settings",
+    "args": {
+      "base_file": "${packages}/Refine/Example.sublime-keymap",
+      "user_file": "${packages}/User/Default (${platform}).sublime-keymap"
+    }
+  }
 ]

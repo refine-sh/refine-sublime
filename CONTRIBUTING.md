@@ -49,7 +49,8 @@ Manual smoke test before release:
     and selection outside suggestions. Test card and cursor Dismiss, rapid tab/app
     changes, read-only buffers, autocomplete, panels, plugin reload and reconnect.
     With an older Refine app or denied permission, verify Left Shift stays
-    unavailable while the Apply button, Escape, and Option+Right still work.
+    unavailable while the Apply button works, and verify Escape and Option+Right
+    work once their example bindings are added to User Key Bindings.
 11. With the companion Refine app change, verify Sublime's plugin owns its native
     checks while Obsidian and unrelated applications retain their own behavior.
 

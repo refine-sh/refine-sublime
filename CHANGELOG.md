@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2 - 2026-12-23
+
+- Remove `Context.sublime-menu` and `Default.sublime-keymap` so the package adds
+  no default context-menu entries or key bindings.
+- Add `Refine.sublime-settings`, `Example.sublime-keymap`, `Main.sublime-menu`,
+  and Command Palette `Preferences: Refine Settings` / `Preferences: Refine
+  Example Key Bindings` entries that open in split view.
+- Show inline shortcut tips and card shortcut labels only for active standalone
+  modifier shortcuts or key combinations bound in the user's Sublime keymap.
+- Pause writing checks and release suggestion ownership when focus leaves the
+  active Markdown or plain-text editor (when editor focus is negotiated with
+  Refine), and restore Command Palette suggestion actions when focus returns.
+
 ## 0.2.1 - 2026-11-28
 
 - Document installation with Package Control, and keep the manual clone steps.

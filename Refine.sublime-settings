@@ -1,0 +1,5 @@
+{
+  // Enable Refine writing checks in Markdown and plain-text views.
+  // You can also override "refine_enabled" in project or syntax settings.
+  "refine_enabled": true
+}

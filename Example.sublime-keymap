@@ -1,0 +1,37 @@
+// Copy the { ... } entries you want into the [ ... ] array in your User keymap on the right, then save.
+// If you changed a shortcut in Refine (for example Option+Right, written "alt+right"),
+// replace "tab" or "escape" in keys, args, and operand.
+[
+  {
+    "keys": ["tab"],
+    "command": "refine_shortcut",
+    "args": { "key": "tab" },
+    "context": [
+      { "key": "refine_shortcut", "operand": "tab" },
+      { "key": "auto_complete_visible", "operand": false },
+      { "key": "overlay_visible", "operand": false },
+      { "key": "panel_has_focus", "operand": false },
+      { "key": "is_recording_macro", "operand": false },
+      { "key": "has_next_field", "operand": false }
+    ]
+  },
+  {
+    "keys": ["escape"],
+    "command": "refine_shortcut",
+    "args": { "key": "escape" },
+    "context": [
+      { "key": "refine_shortcut", "operand": "escape" },
+      { "key": "auto_complete_visible", "operand": false },
+      { "key": "overlay_visible", "operand": false },
+      { "key": "panel_has_focus", "operand": false },
+      { "key": "is_recording_macro", "operand": false },
+      { "key": "has_next_field", "operand": false }
+    ]
+  },
+
+  // Optional global commands
+  { "keys": ["super+alt+g"], "command": "refine_check" },
+  { "keys": ["super+alt+]"], "command": "refine_next" },
+  { "keys": ["super+alt+["], "command": "refine_next", "args": { "forward": false } },
+  { "keys": ["super+alt+enter"], "command": "refine_action", "args": { "kind": "apply" } }
+]

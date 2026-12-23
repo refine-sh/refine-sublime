@@ -3,6 +3,7 @@ import sublime
 from copy import deepcopy
 from dataclasses import dataclass
 from html import escape
+import json
 from typing import Optional
 
 from .document import Document
@@ -10,7 +11,8 @@ from .protocol import EDITOR_FOCUS, identifier
 from .transport import Transport
 from .validation import ConformanceError
 from .presentation import card
-from .shortcuts import Shortcuts, QuickActivation
+from .shortcuts import (STANDALONE, Shortcuts, QuickActivation,
+                        normalize_sublime_key, parse_user_keymap_keys)
 from .modifier_bridge import ModifierBridge
 from .colors import FALLBACK_SCOPES, scopes_for, fill_scope
 
@@ -62,8 +64,20 @@ def is_widget(view):
     return bool(view.settings().get('is_widget') or getattr(view, 'element', lambda: None)())
 
 
+def is_enabled(view):
+    override = view.settings().get('refine_enabled')
+    if override is not None:
+        return override is not False
+    load_settings = getattr(sublime, 'load_settings', None)
+    if load_settings:
+        settings = load_settings('Refine.sublime-settings')
+        if settings is not None:
+            return settings.get('refine_enabled', True) is not False
+    return True
+
+
 def syntax_for(view):
-    if is_widget(view) or view.settings().get('refine_enabled', True) is False:
+    if is_widget(view) or not is_enabled(view):
         return None
     if view.match_selector(0, 'text.html.markdown'):
         return 'markdownDocumentHardLineBreaks'
@@ -164,6 +178,9 @@ class Session:
         if not focused:
             self.activation.cancel()
             self.render_activation()
+        elif self.content and self.view.change_count() == self.document.stamp:
+            self.update_activation()
+            self.render()
         self.reconcile_focus()
 
     def monitor_focus(self):
@@ -559,7 +576,8 @@ class Session:
             self.check_id = event['checkId']
             self.content = content
             self.shortcuts = Shortcuts(content['interaction']['quickApply'], self.capabilities,
-                                       native_monitor_available=self.modifier_bridge.monitor_available)
+                                       native_monitor_available=self.modifier_bridge.monitor_available,
+                                       bound_keys=self.bound_shortcut_keys())
             self.update_activation()
             if self.requires_focus:
                 pending = self.pending_check
@@ -727,8 +745,14 @@ class Session:
         elif self.shortcuts.pending:
             return
         else:
-            tip = '{} to apply · {} to cancel'.format(
-                self.shortcuts.labels['apply'], self.shortcuts.labels['dismiss'])
+            parts = []
+            if self.shortcuts.keys['apply']:
+                parts.append('{} to apply'.format(self.shortcuts.labels['apply']))
+            if self.shortcuts.keys['dismiss']:
+                parts.append('{} to cancel'.format(self.shortcuts.labels['dismiss']))
+            if not parts:
+                return
+            tip = ' · '.join(parts)
         end = self.document.coordinates.region(suggestion['activationRange'])[1]
         self.view.add_regions('refine.tip', [sublime.Region(end)], '', '', 0,
                               annotations=['<body>' + escape(tip) + '</body>'])
@@ -959,10 +983,30 @@ class Session:
             return None
         return suggestion
 
+    def bound_shortcut_keys(self):
+        load_resource = getattr(sublime, 'load_resource', None)
+        decode_value = getattr(sublime, 'decode_value', json.loads)
+        if not load_resource:
+            return ()
+        entries = []
+        for resource in ('Packages/User/Default.sublime-keymap',
+                         'Packages/User/Default (OSX).sublime-keymap'):
+            try:
+                decoded = decode_value(load_resource(resource))
+            except Exception:
+                continue
+            if isinstance(decoded, list):
+                entries.extend(decoded)
+        return parse_user_keymap_keys(entries)
+
     def shortcut_action(self, key):
         suggestion = self.shortcut_suggestion()
         if not suggestion:
             return None
+        if key not in STANDALONE:
+            key = normalize_sublime_key(key)
+            if key is None:
+                return None
         for action in ('apply', 'dismiss'):
             if self.shortcuts.keys[action] != key:
                 continue

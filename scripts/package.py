@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 output = ROOT / 'dist/Refine.sublime-package'
 output.parent.mkdir(exist_ok=True)
 files = [ROOT / name for name in ('Refine.py', 'Default.sublime-commands',
-                                 'Context.sublime-menu', 'Default.sublime-keymap',
+                                 'Main.sublime-menu', 'Refine.sublime-settings',
+                                 'Example.sublime-keymap',
                                  'README.md', 'CHANGELOG.md', 'LICENSE')]
 files += sorted((ROOT / 'refine').glob('*.py'))
 files += sorted((ROOT / 'vendor/protocol/schema').glob('*.json'))

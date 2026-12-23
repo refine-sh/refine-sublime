@@ -1,22 +1,74 @@
-"""Exercise shipped key dispatch against a live Session fixture."""
+"""Exercise opt-in user key dispatch and package resources against a live Session fixture."""
 import json
 from pathlib import Path
+import re
 import unittest
 import test_editor as fixtures
+from refine.shortcuts import V2, Shortcuts, normalize_sublime_key
+
+
+def load_jsonc(path):
+    text = path.read_text(encoding='utf-8')
+    cleaned = re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*', lambda m: m.group(0) if m.group(0).startswith('"') else '', text)
+    return json.loads(cleaned)
+
+
+def make_binding(key):
+    return {
+        'keys': [key],
+        'command': 'refine_shortcut',
+        'args': {'key': key},
+        'context': [
+            {'key': 'refine_shortcut', 'operand': key},
+            {'key': 'auto_complete_visible', 'operand': False},
+            {'key': 'overlay_visible', 'operand': False},
+            {'key': 'panel_has_focus', 'operand': False},
+            {'key': 'is_recording_macro', 'operand': False},
+            {'key': 'has_next_field', 'operand': False},
+        ],
+    }
 
 
 class KeyboardTests(unittest.TestCase):
-    setUp = fixtures.EditorTests.setUp
-    def dispatch(self, key):
+    def setUp(self):
+        fixtures.EditorTests.setUp(self)
         root = Path(__file__).resolve().parents[1]
-        keymap = root / 'Default.sublime-keymap'
-        bindings = json.loads(keymap.read_text()) if keymap.exists() else []
-        for binding in bindings:
-            if binding['keys'] != [key]:
+        example = load_jsonc(root / 'Example.sublime-keymap')
+        self.set_user_keymap(example + [make_binding('alt+right')])
+
+    def set_user_keymap(self, entries):
+        if entries is None:
+            fixtures.sublime.user_resources.pop('Packages/User/Default (OSX).sublime-keymap', None)
+        else:
+            fixtures.sublime.user_resources['Packages/User/Default (OSX).sublime-keymap'] = json.dumps(entries)
+        self.session.shortcuts = Shortcuts(
+            self.content['interaction']['quickApply'],
+            self.session.capabilities,
+            bound_keys=self.session.bound_shortcut_keys(),
+        )
+        self.session.render()
+
+    def dispatch(self, key):
+        raw = fixtures.sublime.user_resources.get('Packages/User/Default (OSX).sublime-keymap')
+        bindings = json.loads(raw) if raw else []
+        target = normalize_sublime_key(key)
+        for binding in reversed(bindings):
+            keys = binding.get('keys')
+            if not isinstance(keys, list) or len(keys) != 1 or normalize_sublime_key(keys[0]) != target:
                 continue
-            if binding['command'] == 'refine_shortcut' and self.session.shortcut_action(key):
-                self.session.perform_shortcut(key)
+            context = binding.get('context') or []
+            matched = True
+            for clause in context:
+                if clause.get('key') == 'refine_shortcut':
+                    if not self.session.shortcut_action(clause.get('operand')):
+                        matched = False
+                        break
+            if not matched:
+                continue
+            if binding.get('command') == 'refine_shortcut':
+                self.session.perform_shortcut(binding['args']['key'])
                 return True
+            return False
         return False
 
     def test_configured_tab_applies_current_suggestion(self):
@@ -30,15 +82,14 @@ class KeyboardTests(unittest.TestCase):
         self.assertTrue(self.dispatch('escape'), 'Configured Dismiss shortcut has no active editor binding')
         self.assertEqual(self.session.transport.commands[-1]['kind'], 'dismiss')
 
-    def configure(self, apply, dismiss, capabilities):
-        from refine.shortcuts import Shortcuts
+    def configure(self, apply, dismiss, capabilities, bound_keys=None):
         self.session.capabilities = capabilities
         quick = self.content['interaction']['quickApply']
         quick['applyShortcut'], quick['dismissShortcut'] = apply, dismiss
-        self.session.shortcuts = Shortcuts(quick, capabilities)
+        keys = self.session.bound_shortcut_keys() if bound_keys is None else bound_keys
+        self.session.shortcuts = Shortcuts(quick, capabilities, bound_keys=keys)
 
     def test_standalone_shift_unavailable_without_disabling_other_actions(self):
-        from refine.shortcuts import V2
         self.configure({'kind': 'keyCombination', 'code': 'ShiftLeft', 'key': 'ShiftLeft', 'modifiers': [], 'label': 'Left Shift'},
                        {'kind': 'keyCombination', 'code': 'Escape', 'key': 'Escape', 'modifiers': [], 'label': 'Esc'}, [V2])
         self.assertIsNone(self.session.shortcuts.keys['apply'])
@@ -51,7 +102,6 @@ class KeyboardTests(unittest.TestCase):
         self.assertEqual(self.session.transport.commands[-1]['kind'], 'apply')
 
     def test_custom_combination_exact_modifiers_and_no_legacy_fallback(self):
-        from refine.shortcuts import V2
         self.configure({'kind': 'keyCombination', 'code': 'ArrowRight', 'key': 'ArrowRight', 'modifiers': ['option'], 'label': '⌥→'},
                        {'kind': 'keyCombination', 'code': 'Escape', 'key': 'Escape', 'modifiers': [], 'label': 'Esc'}, [V2])
         self.assertFalse(self.dispatch('tab'))
@@ -107,7 +157,6 @@ class KeyboardTests(unittest.TestCase):
         self.assertFalse(self.dispatch('tab'))
 
     def test_shortcut_conflict_disables_keys_but_not_pointer_action(self):
-        from refine.shortcuts import V2
         binding = {'kind': 'keyCombination', 'code': 'ArrowRight', 'key': 'ArrowRight', 'modifiers': ['option'], 'label': '⌥→'}
         self.configure(binding, binding, [V2])
         self.assertFalse(self.dispatch('alt+right'))
@@ -116,7 +165,6 @@ class KeyboardTests(unittest.TestCase):
         self.assertEqual(self.session.transport.commands[-1]['kind'], 'apply')
 
     def test_unsupported_gesture_warns_and_never_falls_back(self):
-        from refine.shortcuts import V2
         self.configure({'kind': 'modifierDoubleTap', 'key': 'AltRight', 'label': 'Double-tap Right Option'},
                        {'kind': 'keyCombination', 'code': 'Escape', 'key': 'Escape', 'modifiers': [], 'label': 'Esc'}, [V2])
         self.assertFalse(self.dispatch('tab'))
@@ -171,12 +219,69 @@ class KeyboardTests(unittest.TestCase):
             self.assertFalse(self.view.regions.get('refine.active'))
             self.assertEqual(len(self.view.regions[key]), 2)
 
-    def test_generated_keymap_is_current_and_only_context_owned(self):
-        import importlib.util
+    def test_default_install_without_user_keymap_never_intercepts_or_warns(self):
+        fixtures.sublime.user_resources.clear()
+        self.session.set_focus(True)
+        self.assertFalse(self.dispatch('tab'))
+        self.assertFalse(self.dispatch('escape'))
+        self.assertIsNone(self.session.shortcut_action('tab'))
+        self.assertNotIn('refine.tip', self.view.regions)
+        self.assertEqual(self.session.shortcuts.messages, [])
+
+    def test_user_keymap_normalizes_modifier_order_and_respects_unbound_override(self):
+        self.configure(
+            {'kind': 'keyCombination', 'code': 'ArrowRight', 'key': 'ArrowRight', 'modifiers': ['option', 'command'], 'label': '⌥⌘→'},
+            {'kind': 'keyCombination', 'code': 'Escape', 'key': 'Escape', 'modifiers': [], 'label': 'Esc'},
+            [V2],
+            bound_keys=(),
+        )
+        for alias in ('super+alt+right', 'primary+alt+right'):
+            with self.subTest(alias=alias):
+                fixtures.sublime.user_resources['Packages/User/Default (OSX).sublime-keymap'] = json.dumps([
+                    make_binding(alias),
+                    make_binding('escape'),
+                ])
+                self.session.set_focus(True)
+                self.assertEqual(self.session.shortcuts.keys['apply'], 'alt+super+right')
+                self.assertEqual(self.session.shortcut_action(alias), 'apply')
+                self.session.transport.commands.clear()
+                self.assertTrue(self.dispatch(alias))
+                self.assertEqual(self.session.transport.commands[-1]['kind'], 'apply')
+                self.session.actions.clear()
+        fixtures.sublime.user_resources['Packages/User/Default (OSX).sublime-keymap'] = json.dumps([
+            make_binding('tab'),
+            {'keys': ['tab'], 'command': 'unbound', 'context': [{'key': 'refine_shortcut', 'operand': 'tab'}]},
+        ])
+        self.configure(
+            {'kind': 'keyCombination', 'code': 'Tab', 'key': 'Tab', 'modifiers': [], 'label': 'Tab'},
+            {'kind': 'keyCombination', 'code': 'Escape', 'key': 'Escape', 'modifiers': [], 'label': 'Esc'},
+            [V2],
+        )
+        self.assertIsNone(self.session.shortcuts.keys['apply'])
+        self.assertFalse(self.dispatch('tab'))
+
+    def test_package_ships_no_default_keymap_or_context_menu_and_valid_resources(self):
         root = Path(__file__).resolve().parents[1]
-        spec = importlib.util.spec_from_file_location('keymap_generator', root / 'scripts/generate_keymap.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        actual = json.loads((root / 'Default.sublime-keymap').read_text())
-        self.assertEqual(actual, list(module.bindings()))
-        self.assertEqual(len({tuple(binding['keys']) for binding in actual}), len(actual))
+        for forbidden in ('Default.sublime-keymap', 'Default (OSX).sublime-keymap',
+                          'Context.sublime-menu', 'scripts/generate_keymap.py'):
+            self.assertFalse((root / forbidden).exists(), forbidden + ' must not exist')
+        settings = load_jsonc(root / 'Refine.sublime-settings')
+        self.assertIs(settings.get('refine_enabled'), True)
+        example = load_jsonc(root / 'Example.sublime-keymap')
+        self.assertIsInstance(example, list)
+        self.assertTrue(example and all(isinstance(item, dict) for item in example))
+        menu = load_jsonc(root / 'Main.sublime-menu')
+        pkg_settings = menu[0]['children'][0]
+        self.assertEqual(pkg_settings['id'], 'package-settings')
+        refine_items = {item['caption']: item for item in pkg_settings['children'][0]['children']}
+        self.assertEqual(refine_items['Settings']['command'], 'edit_settings')
+        self.assertEqual(refine_items['Settings']['args']['base_file'], '${packages}/Refine/Refine.sublime-settings')
+        self.assertTrue(refine_items['Settings']['args'].get('default'))
+        self.assertEqual(refine_items['Example Key Bindings']['command'], 'edit_settings')
+        self.assertEqual(refine_items['Example Key Bindings']['args']['base_file'], '${packages}/Refine/Example.sublime-keymap')
+        self.assertEqual(refine_items['Example Key Bindings']['args']['user_file'], '${packages}/User/Default (${platform}).sublime-keymap')
+        commands = {item['caption']: item for item in load_jsonc(root / 'Default.sublime-commands')}
+        self.assertEqual(commands['Preferences: Refine Settings']['args']['base_file'], '${packages}/Refine/Refine.sublime-settings')
+        self.assertTrue(commands['Preferences: Refine Settings']['args'].get('default'))
+        self.assertEqual(commands['Preferences: Refine Example Key Bindings']['args']['base_file'], '${packages}/Refine/Example.sublime-keymap')
+        self.assertEqual(commands['Preferences: Refine Example Key Bindings']['args']['user_file'], '${packages}/User/Default (${platform}).sublime-keymap')

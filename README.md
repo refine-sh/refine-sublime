@@ -96,43 +96,39 @@ Update both Refine and the plugin to limit checks to the focused editor.
 
 ## Keyboard shortcuts
 
-**Apply** and **Dismiss** use the key combinations configured in Refine,
-such as **Option+Right Arrow**. Move the caret into a suggestion to activate it.
-Refine's **Show Tip and Highlight** setting adds an inline shortcut tip;
-**Highlight Changes** shows only the active highlight.
+The package ships no default key bindings or context-menu items, so it won't collide with your setup. Out of the box, click or hover an underlined phrase to open its card, or run commands from the Command Palette.
 
-With a suggestion card open, the configured **Dismiss** shortcut dismisses that
-suggestion. Without a card, it deactivates the suggestion at the caret but keeps
-it available for review. Move the caret to activate a suggestion again.
-Outside an active suggestion, keys retain their normal editor behavior.
+### Enable Tab, Escape, or another key combination
 
-The shipped keymap runs the Apply and Dismiss shortcuts configured in Refine.
-It runs them only for the active suggestion. To turn Refine off for a document
-or project, set `"refine_enabled": false` in its settings, then switch away
-from and back to that document. While Refine is off, those keys keep their
-normal commands. To remove the keymap and the context menu, disable the package.
+1. Open the Command Palette and run `Preferences: Refine Example Key Bindings` (or go to Preferences > Package Settings > Refine > Example Key Bindings). Sublime opens `Example.sublime-keymap` on the left and your User keymap on the right.
+2. Copy the `tab` and `escape` `{ ... }` entries from the left pane into the `[ ... ]` array in your User keymap on the right, then save.
+3. Switch back to your Markdown or plain-text tab. When the caret is inside a suggestion, `Tab` applies it and `Escape` cancels the highlight (or dismisses an open card). Outside an active suggestion, `Tab` and `Escape` behave normally.
 
-With a compatible Refine version and Input Monitoring permission, you can also
-use **Left/Right Shift, Option, and Control** on their own. These shortcuts act
-on the current suggestion in the focused editor. They trigger when you press the
-key, including when you hold Shift to begin typing, rather than when you release it.
-
-With older Refine versions, use regular key combinations or the buttons on the
-suggestion card. The plugin detects shortcut support automatically and marks
-standalone modifier shortcuts as unavailable when Refine does not support them.
-Modifier-only chords, double-taps, and some non-Latin layout shortcuts remain
-unsupported. The plugin never silently substitutes another shortcut.
-
-You can also add your own bindings through **Preferences → Key Bindings**:
+If you changed Apply or Dismiss in the Refine app, put Sublime's name for that key (such as `"alt+right"` for Option+Right Arrow) in `keys`, `args`, and `operand`:
 
 ```json
-[
-  { "keys": ["super+alt+g"], "command": "refine_check" },
-  { "keys": ["super+alt+]"], "command": "refine_next" },
-  { "keys": ["super+alt+["], "command": "refine_next", "args": { "forward": false } },
-  { "keys": ["super+alt+enter"], "command": "refine_action", "args": { "kind": "apply" } }
-]
+{
+  "keys": ["alt+right"],
+  "command": "refine_shortcut",
+  "args": { "key": "alt+right" },
+  "context": [
+    { "key": "refine_shortcut", "operand": "alt+right" },
+    { "key": "auto_complete_visible", "operand": false },
+    { "key": "overlay_visible", "operand": false },
+    { "key": "panel_has_focus", "operand": false },
+    { "key": "is_recording_macro", "operand": false },
+    { "key": "has_next_field", "operand": false }
+  ]
+}
 ```
+
+Inline shortcut tips and card labels only appear once a key is bound in your User keymap (or handled by Refine's standalone-modifier monitor), so Sublime never advertises a shortcut that isn't active.
+
+### Use Shift, Option, or Control on its own
+
+If you set Apply or Dismiss in Refine to Left/Right Shift, Option, or Control on its own, it works in Sublime without editing your User keymap. This requires a compatible Refine version with Input Monitoring permission enabled on macOS.
+
+Standalone modifier keys fire when pressed (including when holding Shift to type a capital letter), not on release. With older Refine versions, use user key bindings or the buttons on the suggestion card. Modifier-only chords, double-taps, and some non-Latin layout keys remain unsupported, and the plugin never substitutes another key.
 
 ## Commands
 
@@ -171,8 +167,7 @@ Sublime's status bar shows connection state, checking progress, and suggestion
 count. A `selection` label indicates that only part of the document was checked.
 The plugin reconnects automatically when Refine restarts.
 
-To disable Refine for a document or project, set `"refine_enabled": false` in its
-settings, then switch away from and back to that document.
+To turn Refine off everywhere in Sublime, run `Preferences: Refine Settings` from the Command Palette (or open Preferences > Package Settings > Refine > Settings) and set `"refine_enabled": false`. You can also set `"refine_enabled"` to `false` or `true` in a project, syntax, or view's settings, then switch away from and back to that document.
 
 ## Local AI and privacy
 
@@ -225,8 +220,7 @@ To use Shift, Option, or Control on its own, use a Refine version that supports
 these shortcuts and grant it Input Monitoring permission. While Refine prepares the
 shortcut for the active suggestion, the highlight stays visible and the shortcut
 hint is hidden. If Refine cannot monitor key presses, the shortcut appears as
-unavailable. Use a regular key combination such as **Option+Right Arrow** or the
-suggestion card instead.
+unavailable. Use the buttons on the suggestion card instead, or choose a key combination like Option+Right Arrow in Refine and add a matching entry to your User keymap via `Preferences: Refine Example Key Bindings`.
 
 Autocomplete menus, overlays, editor panels, and snippet editing take precedence.
 Standalone modifier shortcuts are disabled while a panel is open.
